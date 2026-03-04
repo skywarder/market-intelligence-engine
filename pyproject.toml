@@ -48,6 +48,10 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 "tests/unit/test_llm.py" = ["RUF001"]
 "tests/unit/test_filters.py" = ["RUF001"]
 "tests/unit/test_processing.py" = ["RUF001"]
+"tests/unit/test_bot.py" = ["RUF001"]
+"tests/unit/test_channel_analyzer.py" = ["RUF001"]
+"src/mie/analyzer/classifier.py" = ["RUF001"]
+"src/mie/analyzer/report.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true

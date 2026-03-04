@@ -96,6 +96,40 @@ class MessageRepository:
         messages.reverse()
         return messages
 
+    async def get_by_group_and_period(
+        self, group_id: int, start_date: datetime.date, end_date: datetime.date
+    ) -> list[Message]:
+        stmt = (
+            select(Message)
+            .where(
+                Message.group_id == group_id,
+                cast(Message.created_at, Date) >= start_date,
+                cast(Message.created_at, Date) <= end_date,
+            )
+            .order_by(Message.created_at)
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_reply_counts_for_group(
+        self, group_id: int, start_date: datetime.date, end_date: datetime.date
+    ) -> dict[int, int]:
+        stmt = (
+            select(
+                Message.reply_to_message_id,
+                func.count().label("cnt"),
+            )
+            .where(
+                Message.group_id == group_id,
+                Message.reply_to_message_id.is_not(None),
+                cast(Message.created_at, Date) >= start_date,
+                cast(Message.created_at, Date) <= end_date,
+            )
+            .group_by(Message.reply_to_message_id)
+        )
+        result = await self.session.execute(stmt)
+        return {int(row[0]): int(row[1]) for row in result.all()}
+
     async def count_by_group_and_date(self, group_id: int, date: datetime.date) -> int:
         stmt = (
             select(func.count())
