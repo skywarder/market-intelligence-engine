@@ -16,6 +16,9 @@ class GroupRepository:
         await self.session.flush()
         return group
 
+    async def get(self, group_id: int) -> Group | None:
+        return await self.session.get(Group, group_id)
+
     async def get_by_chat_id(self, chat_id: int) -> Group | None:
         stmt = select(Group).where(Group.telegram_chat_id == chat_id)
         result = await self.session.execute(stmt)

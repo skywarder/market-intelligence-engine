@@ -46,6 +46,8 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 "src/mie/llm/prompts.py" = ["RUF001"]
 "tests/unit/test_llm.py" = ["RUF001"]
+"tests/unit/test_filters.py" = ["RUF001"]
+"tests/unit/test_processing.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true
