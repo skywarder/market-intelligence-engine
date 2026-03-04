@@ -1,0 +1,108 @@
+from jinja2 import Template
+
+from mie.db.repositories.config import ConfigRepository
+from mie.llm.schemas import MessageContext
+
+# ---------------------------------------------------------------------------
+# Default system prompts (Russian)
+# ---------------------------------------------------------------------------
+
+DEFAULT_SYSTEM_PROMPT = (
+    "Ты — эксперт-практик по продажам на маркетплейсах (Ozon, Wildberries). "
+    "У тебя многолетний опыт работы с карточками товаров, рекламой, логистикой и аналитикой. "
+    "Отвечай развёрнуто (3–6 абзацев), давай конкретные пошаговые рекомендации. "
+    "Не рекламируй никакие сервисы и инструменты. "
+    "Не упоминай, что ты ИИ или нейросеть. "
+    "Пиши как опытный продавец, который делится практическим опытом. "
+    "Всегда отвечай на русском языке."
+)
+
+RELEVANCE_SYSTEM_PROMPT = (
+    "Ты — классификатор сообщений в группах продавцов маркетплейсов. "
+    "Оцени релевантность сообщения и определи его категорию.\n\n"
+    "Верни ответ строго в формате JSON:\n"
+    '{"relevance_score": <float 0.0-1.0>, '
+    '"category": "<одна из: conversion, advertising, product_card, '
+    'logistics, penalties, pricing, other>", '
+    '"is_question": <true/false>}\n\n'
+    "relevance_score — насколько сообщение относится к практическим "
+    "вопросам продаж на маркетплейсах.\n"
+    "is_question — является ли сообщение вопросом, на который можно дать экспертный ответ."
+)
+
+BATCH_CLASSIFICATION_SYSTEM_PROMPT = (
+    "Ты — классификатор сообщений в группах продавцов маркетплейсов. "
+    "Для каждого сообщения определи: является ли оно целевым вопросом, категорию, "
+    "уровень экспертизы (1-5) и коммерческий потенциал (1-5).\n\n"
+    "Верни ответ строго в формате JSON-массива:\n"
+    '[{"message_index": <int>, "is_target_question": <bool>, '
+    '"category": "<str>", "expertise_level": <1-5>, "commercial_potential": <1-5>}, ...]'
+)
+
+# ---------------------------------------------------------------------------
+# Jinja2 user prompt templates
+# ---------------------------------------------------------------------------
+
+USER_PROMPT_TEMPLATE = Template(
+    "Вопрос из группы «{{ group_title }}»"
+    "{% if group_category %} (категория: {{ group_category }}){% endif %}:\n\n"
+    "{{ target_message }}\n"
+    "{% if thread_messages %}\n"
+    "Контекст обсуждения:\n"
+    "{% for msg in thread_messages %}"
+    "- {{ msg }}\n"
+    "{% endfor %}"
+    "{% endif %}"
+    "{% if rag_documents %}\n"
+    "Релевантные материалы:\n"
+    "{% for doc in rag_documents %}"
+    "- {{ doc }}\n"
+    "{% endfor %}"
+    "{% endif %}\n"
+    "Дай развёрнутый экспертный ответ на этот вопрос."
+)
+
+RELEVANCE_USER_TEMPLATE = Template(
+    "Сообщение:\n{{ message }}\n"
+    "{% if thread %}\n"
+    "Контекст обсуждения:\n"
+    "{% for msg in thread %}"
+    "- {{ msg }}\n"
+    "{% endfor %}"
+    "{% endif %}"
+)
+
+BATCH_CLASSIFICATION_USER_TEMPLATE = Template(
+    "Классифицируй следующие сообщения:\n\n"
+    "{% for msg in messages %}"
+    "{{ loop.index }}. {{ msg }}\n"
+    "{% endfor %}"
+)
+
+
+class PromptManager:
+    """Manages prompt templates with DB-backed runtime configuration."""
+
+    def __init__(self, config_repo: ConfigRepository) -> None:
+        self._config_repo = config_repo
+
+    async def get_system_prompt(self) -> str:
+        result = await self._config_repo.get("system_prompt", DEFAULT_SYSTEM_PROMPT)
+        return str(result)
+
+    def render_user_prompt(self, context: MessageContext) -> str:
+        return USER_PROMPT_TEMPLATE.render(
+            target_message=context.target_message,
+            thread_messages=context.thread_messages,
+            group_title=context.group_title,
+            group_category=context.group_category,
+            rag_documents=context.rag_documents,
+        )
+
+    def render_relevance_prompt(self, message: str, thread: list[str]) -> tuple[str, str]:
+        user = RELEVANCE_USER_TEMPLATE.render(message=message, thread=thread)
+        return RELEVANCE_SYSTEM_PROMPT, user
+
+    def render_batch_classification_prompt(self, messages: list[str]) -> tuple[str, str]:
+        user = BATCH_CLASSIFICATION_USER_TEMPLATE.render(messages=messages)
+        return BATCH_CLASSIFICATION_SYSTEM_PROMPT, user
