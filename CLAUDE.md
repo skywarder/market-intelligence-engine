@@ -1,0 +1,111 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+Market Intelligence Engine (MIE) — a Python system that monitors Telegram seller groups, identifies relevant questions via LLM classification, generates expert draft answers, and publishes them after human approval. All content is in Russian.
+
+**Hard constraint:** Nothing is published without explicit owner approval (human-in-the-loop).
+
+## Tech Stack
+
+- **Python 3.11+**, async-first (`asyncio` throughout)
+- **Telethon** — Telegram user account (listening + publishing)
+- **aiogram 3.x** — Telegram bot (approval flow, admin commands)
+- **Amazon Bedrock** — LLM via `boto3` (Haiku for classification, Sonnet for generation)
+- **SQLAlchemy 2.0** + `asyncpg` — async ORM with repository pattern
+- **Celery** + Redis — task queue (`-P solo` pool, `asyncio.run()` bridge per task)
+- **FastAPI** — health/metrics endpoint only
+- **PostgreSQL 15** + pgvector — persistent storage
+- **uv** — package manager
+
+## Commands
+
+```bash
+uv sync                              # Install dependencies
+ruff check src/                      # Lint
+ruff format src/                     # Format
+mypy src/                            # Type check
+pytest tests/                        # Run all tests
+pytest tests/unit/test_filters.py    # Run a single test file
+pytest -k "test_keyword"             # Run tests matching name
+alembic upgrade head                 # Apply DB migrations
+alembic revision --autogenerate -m "description"  # Create migration
+docker compose up -d                 # Start all services
+python -m mie.listener               # Run listener standalone
+python -m mie.bot                    # Run bot standalone
+python -m mie.api                    # Run API standalone
+celery -A mie.tasks worker -l info -P solo  # Run Celery worker
+```
+
+## Architecture
+
+### Container Model (7 Docker services)
+
+The `listener` container owns the **sole Telethon session** — it handles all user-account Telegram I/O (ingestion, publishing, backfill). No other container may use Telethon directly. Communication:
+
+- **listener → worker**: Celery task dispatch via Redis broker
+- **worker → owner**: Direct Bot API call (`aiogram.Bot.send_message`, stateless HTTP)
+- **bot → listener**: Redis pub/sub channel `mie:publish` (approved drafts)
+- **worker → listener**: Redis pub/sub channel `mie:backfill` (history download requests)
+
+### Package Dependency Rules
+
+```
+settings ◄── everything
+db       ◄── processing, publisher, analyzer, bot, tasks
+llm      ◄── processing, analyzer
+listener ──► tasks (dispatches only)
+bot      ──► tasks (dispatches only)
+tasks    ──► processing, publisher, analyzer
+```
+
+**Forbidden imports:** `listener` must never import from `bot`; `bot` must never import from `listener`.
+
+### Message Processing Pipeline (single Celery task, sequential steps)
+
+1. Keyword filter (in-memory, no I/O)
+2. Anti-spam rules (DB checks)
+3. Thread context fetch (DB query for up to 5 parent messages)
+4. Relevance scoring (Haiku LLM — cheap, ~0.5s)
+5. Full context build (group metadata + optional RAG)
+6. Draft generation (Sonnet LLM — expensive, ~3-5s)
+7. Save draft + notify owner via Bot API
+
+Thread context is fetched *before* relevance scoring (FR-7 requires thread context as classifier input). RAG queries happen *after* scoring to avoid cost on irrelevant messages.
+
+### Celery-Async Bridge (ADR-6)
+
+Worker uses `-P solo` (single-threaded). Each task calls `asyncio.run(async_handler())`. This is necessary because asyncpg cannot survive forking (prefork pool incompatible).
+
+### Draft Status vs Approval Action
+
+`drafts.status` tracks lifecycle state: `pending` → `queued` / `editing` → `published` / `ignored`. `drafts.approval_action` records the owner's decision (`publish`/`edit`/`ignore`). These are separate because a draft can have `approval_action='publish'` while `status='queued'` (rate-limited).
+
+## Key Design Decisions
+
+- **Two LLM models**: Haiku for classification (~10x cheaper), Sonnet for draft generation. ~90% of messages are filtered before reaching Sonnet.
+- **Rate limiting**: quiet hours (23:00–07:00 Moscow time), per-group daily limit (default 5), global 10-min interval, random delay (30–120s) before each publish.
+- **Runtime config**: thresholds and prompts stored in `config` DB table, cached in memory with 60-second TTL. Changeable via bot commands without restart.
+- **Circuit breaker**: 5 consecutive LLM failures in 2 min → open circuit → 5 min cooldown → half-open retry.
+
+## Reference Documents
+
+- `docs/SRS-v1.md` — functional requirements (FR-1 through FR-35)
+- `docs/architecture.md` — component design, data flows, ADRs (ADR-1 through ADR-6)
+- `docs/tasks/` — phased development plan (9 phases, 60 tasks)
+
+## Development Phases
+
+| Phase | Modules | Dependencies |
+|-------|---------|-------------|
+| 1 | `settings`, `db/` | None |
+| 2 | `llm/` | Phase 1 |
+| 3 | `listener/` | Phase 1 |
+| 4 | `processing/` | Phase 1, 2 |
+| 5 | `bot/` | Phase 1 |
+| 6 | `publisher/` | Phase 1, 3 |
+| 7 | `analyzer/` | Phase 1, 2 |
+| 8 | `tasks/`, `api/` | All above |
+| 9 | Docker, deployment, E2E | All above |
