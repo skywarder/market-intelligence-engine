@@ -144,12 +144,21 @@ List active keywords:
 /keywords
 ```
 
+To bulk-load keywords from a Markdown file (see `docs/keywords-to-track.md` for the expected format):
+
+```bash
+python scripts/load_keywords.py              # load from docs/keywords-to-track.md
+python scripts/load_keywords.py --dry-run    # preview without writing to DB
+```
+
 ### Add the first group
 
-You need the **numeric chat ID** of the Telegram group. The easiest way to get it: add the bot to the group temporarily, or use a tool like [@userinfobot](https://t.me/userinfobot) forwarded from the group.
+You can add a group by numeric chat ID, public username, or `t.me` link:
 
 ```
 /addgroup -1001234567890
+/addgroup @groupname
+/addgroup https://t.me/groupname
 ```
 
 The Telegram user account (from step 2) must already be a member of this group.
@@ -163,9 +172,10 @@ Verify:
 ### Optional: adjust thresholds
 
 ```
-/setthreshold relevance 0.6    # min relevance score (default 0.5)
-/setlimit -1001234567890 10    # daily publish limit per group (default 5)
-/setthreshold interval 15      # minutes between publishes (default 10)
+/setthreshold relevance 0.6       # min relevance score (default 0.5)
+/setlimit -1001234567890 10       # daily publish limit per group (default 5)
+/setlimit @groupname 10           # also accepts username or t.me link
+/setthreshold interval 15         # minutes between publishes (default 10)
 ```
 
 All available threshold keys: `relevance`, `daily_limit`, `interval`, `quiet_start`, `quiet_end`, `delay_min`, `delay_max`.
@@ -174,23 +184,23 @@ All available threshold keys: `relevance`, `daily_limit`, `interval`, `quiet_sta
 
 RAG enriches draft generation with domain-specific context — marketplace guidelines, product specs, seller policies, etc. When enabled, relevant document fragments are injected into the LLM prompt alongside the message and thread context.
 
-### Current status
+The pipeline is fully implemented: `BedrockEmbedder` (Titan Embed V2, 1024 dims) generates query embeddings, and `KnowledgeDocumentRepository` performs cosine similarity search via pgvector. RAG runs after relevance scoring to avoid cost on filtered messages, with graceful degradation if the service is unavailable.
 
-The RAG retriever interface exists but the pgvector-based implementation is a stub (returns empty results). The infrastructure is wired end-to-end: the pipeline queries RAG after relevance scoring, and the prompt template includes a "Релевантные материалы" section.
+### Loading RAG documents
 
-### Preparing RAG documents
+Place source documents in `docs/for-rag/` as Markdown files, then run the loader:
 
-Place source documents in `docs/for-rag/` as Markdown files. Two reference files are already there:
-
+```bash
+python scripts/load_rag_documents.py              # load all .md files in docs/for-rag/
+python scripts/load_rag_documents.py --dry-run    # preview chunks without writing to DB
+python scripts/load_rag_documents.py --docs-dir path/to/docs/  # custom directory
 ```
-docs/for-rag/
-├── wb-guidelines.md        # Wildberries seller guidelines
-└── ozon-content-guidelines.md   # Ozon content guidelines
-```
+
+The script chunks documents by `##` headings (~1000 chars/chunk with ~150 char overlap), generates embeddings, and upserts them into the `knowledge_documents` table. It is idempotent — re-running updates existing chunks for the same source file.
 
 ### Enabling RAG for a group
 
-Once the retriever is implemented, enable RAG per group:
+Enable RAG per group:
 
 ```
 /rag on -1001234567890
@@ -203,14 +213,6 @@ Or globally:
 ```
 
 Disable with `/rag off` or `/rag off <group_id>`.
-
-### Implementing the retriever
-
-To complete the RAG pipeline:
-
-1. Create an Alembic migration adding a `knowledge_documents` table with a pgvector embedding column
-2. Build a loader script that chunks the Markdown files, generates embeddings, and inserts them
-3. Implement `PgVectorRAGRetriever.search()` in `src/mie/processing/rag.py` with a vector similarity query
 
 ## Channel Analysis
 
@@ -226,8 +228,8 @@ This triggers a backfill download (up to 10,000 messages, last 30 days), batch c
 
 | Command | Description |
 |---------|-------------|
-| `/addgroup <chat_id>` | Add a Telegram group for monitoring |
-| `/removegroup <chat_id>` | Deactivate a group |
+| `/addgroup <id\|@username\|link>` | Add a Telegram group for monitoring |
+| `/removegroup <id\|@username\|link>` | Deactivate a group |
 | `/listgroups` | List all active groups |
 | `/keywords` | List active keywords |
 | `/keywords add <word>` | Add a keyword |
@@ -235,14 +237,14 @@ This triggers a backfill download (up to 10,000 messages, last 30 days), batch c
 | `/blacklist add <user_id> [reason]` | Blacklist a user (anti-spam) |
 | `/blacklist remove <user_id>` | Remove from blacklist |
 | `/setthreshold <key> <value>` | Set a global config threshold |
-| `/setlimit <group_id> <N>` | Set daily publish limit for a group |
+| `/setlimit <id\|@username\|link> <N>` | Set daily publish limit for a group |
 | `/rag on\|off [group_id]` | Enable/disable RAG |
 | `/autoanalyze on\|off` | Auto-analyze newly added groups |
 | `/queue` | Show publish queue status |
 | `/queue flush` | Publish all queued drafts now |
 | `/queue clear` | Discard all queued drafts |
 | `/status` | Show daily statistics |
-| `/analyze <group_id>` | Run channel analysis |
+| `/analyze <id\|@username\|link>` | Run channel analysis |
 
 ## Approval Workflow
 
