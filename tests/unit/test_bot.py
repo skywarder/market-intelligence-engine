@@ -365,6 +365,183 @@ class TestApprovalEdit:
 
 
 # ============================================================
+# parse_group_input
+# ============================================================
+
+
+class TestParseGroupInput:
+    def test_numeric_positive(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("12345") == 12345
+
+    def test_numeric_negative(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("-100123456") == -100123456
+
+    def test_at_username(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("@groupname") == "@groupname"
+
+    def test_bare_username(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("groupname") == "@groupname"
+
+    def test_tme_link_https(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("https://t.me/groupname") == "@groupname"
+
+    def test_tme_link_http(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("http://t.me/groupname") == "@groupname"
+
+    def test_tme_link_no_scheme(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("t.me/groupname") == "@groupname"
+
+    def test_telegram_me_link(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("https://telegram.me/groupname") == "@groupname"
+
+    def test_tme_link_trailing_slash(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("https://t.me/groupname/") == "@groupname"
+
+    def test_invite_link_plus(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        with pytest.raises(ValueError, match="Invite links are not supported"):
+            parse_group_input("https://t.me/+abcdef123")
+
+    def test_invite_link_joinchat(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        with pytest.raises(ValueError, match="Invite links are not supported"):
+            parse_group_input("https://t.me/joinchat/abcdef123")
+
+    def test_invite_link_no_scheme(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        with pytest.raises(ValueError, match="Invite links are not supported"):
+            parse_group_input("t.me/+abcdef123")
+
+    def test_whitespace_stripped(self) -> None:
+        from mie.bot.handlers.groups import parse_group_input
+
+        assert parse_group_input("  -100123456  ") == -100123456
+
+
+# ============================================================
+# resolve_group
+# ============================================================
+
+
+def _make_chat(chat_id: int = -100123456, title: str = "Test Group") -> MagicMock:
+    chat = MagicMock()
+    chat.id = chat_id
+    chat.title = title
+    return chat
+
+
+def _make_group(
+    group_id: int = 1,
+    chat_id: int = -100123456,
+    title: str = "Test Group",
+    is_active: bool = True,
+) -> SimpleNamespace:
+    return SimpleNamespace(id=group_id, telegram_chat_id=chat_id, title=title, is_active=is_active)
+
+
+class TestResolveGroup:
+    async def test_success(self) -> None:
+        group = _make_group()
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=group)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.groups import resolve_group
+
+            result = await resolve_group(msg, "@testgroup")
+
+        assert result is not None
+        resolved_group, title = result
+        assert resolved_group.id == 1
+        assert title == "Test Group"
+
+    async def test_bot_not_member(self) -> None:
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(side_effect=Exception("Chat not found"))
+
+        from mie.bot.handlers.groups import resolve_group
+
+        result = await resolve_group(msg, "@nonexistent")
+
+        assert result is None
+        assert "Cannot resolve group" in msg.answer.call_args[0][0]
+
+    async def test_group_not_in_db(self) -> None:
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=None)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.groups import resolve_group
+
+            result = await resolve_group(msg, "@testgroup")
+
+        assert result is None
+        assert "not found" in msg.answer.call_args[0][0]
+
+    async def test_group_inactive(self) -> None:
+        group = _make_group(is_active=False)
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=group)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.groups import resolve_group
+
+            result = await resolve_group(msg, "@testgroup")
+
+        assert result is None
+        assert "not found" in msg.answer.call_args[0][0]
+
+    async def test_invite_link_rejected(self) -> None:
+        msg = _make_message_obj()
+
+        from mie.bot.handlers.groups import resolve_group
+
+        result = await resolve_group(msg, "https://t.me/+abcdef123")
+
+        assert result is None
+        assert "Invite links are not supported" in msg.answer.call_args[0][0]
+
+
+# ============================================================
 # Group handlers
 # ============================================================
 
@@ -377,6 +554,7 @@ class TestGroupHandlers:
         repo.create = AsyncMock(return_value=group)
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
         command = MagicMock()
         command.args = "-100123456"
 
@@ -388,9 +566,79 @@ class TestGroupHandlers:
 
             await cmd_addgroup(msg, command)
 
-        repo.create.assert_awaited_once_with(telegram_chat_id=-100123456)
+        repo.create.assert_awaited_once_with(telegram_chat_id=-100123456, title="Test Group")
         msg.answer.assert_awaited_once()
         assert "added" in msg.answer.call_args[0][0]
+        assert "Test Group" in msg.answer.call_args[0][0]
+
+    async def test_addgroup_by_username(self) -> None:
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=None)
+        group = SimpleNamespace(id=1)
+        repo.create = AsyncMock(return_value=group)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100999, "WB Sellers"))
+        command = MagicMock()
+        command.args = "@wbsellers"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.groups import cmd_addgroup
+
+            await cmd_addgroup(msg, command)
+
+        msg.bot.get_chat.assert_awaited_once_with(chat_id="@wbsellers")
+        repo.create.assert_awaited_once_with(telegram_chat_id=-100999, title="WB Sellers")
+        assert "added" in msg.answer.call_args[0][0]
+
+    async def test_addgroup_by_tme_link(self) -> None:
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=None)
+        group = SimpleNamespace(id=1)
+        repo.create = AsyncMock(return_value=group)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100999, "WB Sellers"))
+        command = MagicMock()
+        command.args = "https://t.me/wbsellers"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.groups import cmd_addgroup
+
+            await cmd_addgroup(msg, command)
+
+        msg.bot.get_chat.assert_awaited_once_with(chat_id="@wbsellers")
+        repo.create.assert_awaited_once_with(telegram_chat_id=-100999, title="WB Sellers")
+
+    async def test_addgroup_invite_link_rejected(self) -> None:
+        msg = _make_message_obj()
+        command = MagicMock()
+        command.args = "https://t.me/+abcdef123"
+
+        from mie.bot.handlers.groups import cmd_addgroup
+
+        await cmd_addgroup(msg, command)
+
+        assert "Invite links are not supported" in msg.answer.call_args[0][0]
+
+    async def test_addgroup_bot_not_member(self) -> None:
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(side_effect=Exception("Chat not found"))
+        command = MagicMock()
+        command.args = "@nonexistent"
+
+        from mie.bot.handlers.groups import cmd_addgroup
+
+        await cmd_addgroup(msg, command)
+
+        assert "Cannot resolve group" in msg.answer.call_args[0][0]
+        assert "bot is a member" in msg.answer.call_args[0][0]
 
     async def test_addgroup_duplicate(self) -> None:
         existing = SimpleNamespace(id=1, is_active=True)
@@ -398,6 +646,7 @@ class TestGroupHandlers:
         repo.get_by_chat_id = AsyncMock(return_value=existing)
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
         command = MagicMock()
         command.args = "-100123456"
 
@@ -419,6 +668,7 @@ class TestGroupHandlers:
         repo.update = AsyncMock()
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
         command = MagicMock()
         command.args = "-100123456"
 
@@ -430,7 +680,7 @@ class TestGroupHandlers:
 
             await cmd_addgroup(msg, command)
 
-        repo.update.assert_awaited_once_with(1, is_active=True)
+        repo.update.assert_awaited_once_with(1, is_active=True, title="Test Group")
         assert "reactivated" in msg.answer.call_args[0][0]
 
     async def test_addgroup_no_args(self) -> None:
@@ -450,6 +700,7 @@ class TestGroupHandlers:
         repo.deactivate = AsyncMock()
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
         command = MagicMock()
         command.args = "-100123456"
 
@@ -464,11 +715,34 @@ class TestGroupHandlers:
         repo.deactivate.assert_awaited_once_with(1)
         assert "deactivated" in msg.answer.call_args[0][0]
 
+    async def test_removegroup_by_username(self) -> None:
+        group = SimpleNamespace(id=1, is_active=True)
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=group)
+        repo.deactivate = AsyncMock()
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100123456, "WB Sellers"))
+        command = MagicMock()
+        command.args = "@wbsellers"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.groups import cmd_removegroup
+
+            await cmd_removegroup(msg, command)
+
+        msg.bot.get_chat.assert_awaited_once_with(chat_id="@wbsellers")
+        repo.deactivate.assert_awaited_once_with(1)
+
     async def test_removegroup_not_found(self) -> None:
         repo = AsyncMock()
         repo.get_by_chat_id = AsyncMock(return_value=None)
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
         command = MagicMock()
         command.args = "-100123456"
 
@@ -481,6 +755,18 @@ class TestGroupHandlers:
             await cmd_removegroup(msg, command)
 
         assert "not found" in msg.answer.call_args[0][0]
+
+    async def test_removegroup_bot_not_member(self) -> None:
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(side_effect=Exception("Chat not found"))
+        command = MagicMock()
+        command.args = "@nonexistent"
+
+        from mie.bot.handlers.groups import cmd_removegroup
+
+        await cmd_removegroup(msg, command)
+
+        assert "Cannot resolve group" in msg.answer.call_args[0][0]
 
     async def test_listgroups_with_groups(self) -> None:
         groups = [
@@ -648,43 +934,97 @@ class TestKeywordHandlers:
 
 class TestConfigHandlers:
     async def test_setlimit_success(self) -> None:
-        group = SimpleNamespace(id=1)
-        repo = AsyncMock()
-        repo.get = AsyncMock(return_value=group)
-        repo.update = AsyncMock()
+        group = _make_group(group_id=1)
+        groups_repo = AsyncMock()
+        groups_repo.get_by_chat_id = AsyncMock(return_value=group)
+
+        config_repo = AsyncMock()
+        config_repo.update = AsyncMock()
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100123456, "WB Sellers"))
         command = MagicMock()
-        command.args = "1 10"
+        command.args = "@wbsellers 10"
 
         with (
-            patch("mie.bot.handlers.config.get_session", _mock_session_ctx(repo)),
-            patch("mie.bot.handlers.config.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(groups_repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=groups_repo),
+            patch("mie.bot.handlers.config.get_session", _mock_session_ctx(config_repo)),
+            patch("mie.bot.handlers.config.GroupRepository", return_value=config_repo),
         ):
             from mie.bot.handlers.config import cmd_setlimit
 
             await cmd_setlimit(msg, command)
 
-        repo.update.assert_awaited_once_with(1, daily_publish_limit=10)
+        config_repo.update.assert_awaited_once_with(1, daily_publish_limit=10)
         assert "set to 10" in msg.answer.call_args[0][0]
 
-    async def test_setlimit_group_not_found(self) -> None:
-        repo = AsyncMock()
-        repo.get = AsyncMock(return_value=None)
+    async def test_setlimit_by_tme_link(self) -> None:
+        group = _make_group(group_id=1)
+        groups_repo = AsyncMock()
+        groups_repo.get_by_chat_id = AsyncMock(return_value=group)
+
+        config_repo = AsyncMock()
+        config_repo.update = AsyncMock()
 
         msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100123456, "WB Sellers"))
         command = MagicMock()
-        command.args = "99 10"
+        command.args = "https://t.me/wbsellers 5"
 
         with (
-            patch("mie.bot.handlers.config.get_session", _mock_session_ctx(repo)),
-            patch("mie.bot.handlers.config.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(groups_repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=groups_repo),
+            patch("mie.bot.handlers.config.get_session", _mock_session_ctx(config_repo)),
+            patch("mie.bot.handlers.config.GroupRepository", return_value=config_repo),
+        ):
+            from mie.bot.handlers.config import cmd_setlimit
+
+            await cmd_setlimit(msg, command)
+
+        msg.bot.get_chat.assert_awaited_once_with(chat_id="@wbsellers")
+        config_repo.update.assert_awaited_once_with(1, daily_publish_limit=5)
+
+    async def test_setlimit_group_not_found(self) -> None:
+        groups_repo = AsyncMock()
+        groups_repo.get_by_chat_id = AsyncMock(return_value=None)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
+        command = MagicMock()
+        command.args = "@nonexistent 10"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(groups_repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=groups_repo),
         ):
             from mie.bot.handlers.config import cmd_setlimit
 
             await cmd_setlimit(msg, command)
 
         assert "not found" in msg.answer.call_args[0][0]
+
+    async def test_setlimit_bot_not_member(self) -> None:
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(side_effect=Exception("Chat not found"))
+        command = MagicMock()
+        command.args = "@nonexistent 10"
+
+        from mie.bot.handlers.config import cmd_setlimit
+
+        await cmd_setlimit(msg, command)
+
+        assert "Cannot resolve group" in msg.answer.call_args[0][0]
+
+    async def test_setlimit_no_args(self) -> None:
+        msg = _make_message_obj()
+        command = MagicMock()
+        command.args = None
+
+        from mie.bot.handlers.config import cmd_setlimit
+
+        await cmd_setlimit(msg, command)
+        assert "Usage" in msg.answer.call_args[0][0]
 
     async def test_setthreshold_relevance(self) -> None:
         repo = AsyncMock()
@@ -921,6 +1261,100 @@ class TestStatusHandler:
         assert "Active groups: 1" in text
         assert "Pending drafts: 1" in text
         assert "Queued drafts: 2" in text
+
+
+# ============================================================
+# Analyze handler
+# ============================================================
+
+
+class TestAnalyzeHandler:
+    async def test_analyze_success(self) -> None:
+        group = _make_group(group_id=1)
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=group)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100123456, "WB Sellers"))
+        command = MagicMock()
+        command.args = "@wbsellers"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.status.analyze_channel_task") as mock_task,
+        ):
+            from mie.bot.handlers.status import cmd_analyze
+
+            await cmd_analyze(msg, command)
+
+        mock_task.delay.assert_called_once_with(1)
+        text = msg.answer.call_args[0][0]
+        assert "Analysis started" in text
+        assert "WB Sellers" in text
+
+    async def test_analyze_by_tme_link(self) -> None:
+        group = _make_group(group_id=2)
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=group)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100999, "Sellers Chat"))
+        command = MagicMock()
+        command.args = "https://t.me/sellerschat"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.status.analyze_channel_task") as mock_task,
+        ):
+            from mie.bot.handlers.status import cmd_analyze
+
+            await cmd_analyze(msg, command)
+
+        msg.bot.get_chat.assert_awaited_once_with(chat_id="@sellerschat")
+        mock_task.delay.assert_called_once_with(2)
+
+    async def test_analyze_group_not_found(self) -> None:
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=None)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
+        command = MagicMock()
+        command.args = "@nonexistent"
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+        ):
+            from mie.bot.handlers.status import cmd_analyze
+
+            await cmd_analyze(msg, command)
+
+        assert "not found" in msg.answer.call_args[0][0]
+
+    async def test_analyze_bot_not_member(self) -> None:
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(side_effect=Exception("Chat not found"))
+        command = MagicMock()
+        command.args = "@nonexistent"
+
+        from mie.bot.handlers.status import cmd_analyze
+
+        await cmd_analyze(msg, command)
+
+        assert "Cannot resolve group" in msg.answer.call_args[0][0]
+
+    async def test_analyze_no_args(self) -> None:
+        msg = _make_message_obj()
+        command = MagicMock()
+        command.args = None
+
+        from mie.bot.handlers.status import cmd_analyze
+
+        await cmd_analyze(msg, command)
+        assert "Usage" in msg.answer.call_args[0][0]
 
 
 # ============================================================

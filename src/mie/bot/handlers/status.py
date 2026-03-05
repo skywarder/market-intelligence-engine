@@ -9,6 +9,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 from sqlalchemy import Date, cast, func, select
 
+from mie.bot.handlers.groups import resolve_group
 from mie.db.engine import get_session
 from mie.db.models import Draft
 from mie.db.models import Message as DBMessage
@@ -92,27 +93,28 @@ async def cmd_status(message: Message) -> None:
     await message.answer("\n".join(lines))
 
 
+_USAGE_ANALYZE = (
+    "Usage: /analyze <group>\n"
+    "Examples:\n"
+    "  /analyze @groupname\n"
+    "  /analyze https://t.me/groupname\n"
+    "  /analyze -100123456"
+)
+
+
 @router.message(Command("analyze"))
 async def cmd_analyze(message: Message, command: CommandObject) -> None:
     if not command.args:
-        await message.answer("Usage: /analyze &lt;group_id&gt;\nGet group IDs from /listgroups.")
+        await message.answer(_USAGE_ANALYZE)
         return
 
-    try:
-        group_id = int(command.args.strip())
-    except ValueError:
-        await message.answer("Invalid group_id — must be an integer.")
+    result = await resolve_group(message, command.args.strip())
+    if result is None:
         return
+    group, title = result
 
-    async with get_session() as session:
-        group = await GroupRepository(session).get(group_id)
-
-    if group is None:
-        await message.answer(f"Group {group_id} not found.")
-        return
-
-    analyze_channel_task.delay(group_id)
+    analyze_channel_task.delay(group.id)
     await message.answer(
-        f"Analysis started for <b>{group.title or group_id}</b>.\n"
+        f"Analysis started for <b>{title}</b>.\n"
         "You'll receive a report when it completes."
     )

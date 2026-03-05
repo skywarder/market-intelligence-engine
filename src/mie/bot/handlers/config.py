@@ -6,6 +6,7 @@ from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
+from mie.bot.handlers.groups import resolve_group
 from mie.db.engine import get_session
 from mie.db.repositories.config import ConfigRepository
 from mie.db.repositories.groups import GroupRepository
@@ -30,33 +31,44 @@ _THRESHOLD_KEYS = {
 }
 
 
+_USAGE_SETLIMIT = (
+    "Usage: /setlimit <group> <N>\n"
+    "Examples:\n"
+    "  /setlimit @groupname 10\n"
+    "  /setlimit https://t.me/groupname 5\n"
+    "  /setlimit -100123456 10"
+)
+
+
 @router.message(Command("setlimit"))
 async def cmd_setlimit(message: Message, command: CommandObject) -> None:
-    args = (command.args or "").strip().split()
+    args = (command.args or "").strip().rsplit(maxsplit=1)
     if len(args) != 2:
-        await message.answer("Usage: /setlimit &lt;group_id&gt; &lt;N&gt;")
+        await message.answer(_USAGE_SETLIMIT)
         return
 
+    raw_group, raw_limit = args
+
     try:
-        group_id = int(args[0])
-        limit = int(args[1])
+        limit = int(raw_limit)
     except ValueError:
-        await message.answer("Both group_id and limit must be integers.")
+        await message.answer("Limit must be an integer.")
         return
 
     if limit < 0:
         await message.answer("Limit must be non-negative.")
         return
 
+    result = await resolve_group(message, raw_group)
+    if result is None:
+        return
+    group, title = result
+
     async with get_session() as session:
         repo = GroupRepository(session)
-        group = await repo.get(group_id)
-        if group is None:
-            await message.answer(f"Group {group_id} not found.")
-            return
-        await repo.update(group_id, daily_publish_limit=limit)
+        await repo.update(group.id, daily_publish_limit=limit)
 
-    await message.answer(f"Group {group_id} daily limit set to {limit}.")
+    await message.answer(f"Group «{title}» daily limit set to {limit}.")
 
 
 @router.message(Command("setthreshold"))
