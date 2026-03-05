@@ -86,7 +86,12 @@ class ListenerClient:
         backoff = 1
         for attempt in range(1, _MAX_CONNECT_ATTEMPTS + 1):
             try:
-                await self._client.start()
+                await self._client.connect()
+                if not await self._client.is_user_authorized():
+                    raise AuthKeyUnregisteredError(
+                        "Session file exists but is not authorized. "
+                        "Run scripts/auth_telegram.py first."
+                    )
                 break
             except AuthKeyUnregisteredError:
                 await self.alert_owner("Telegram session invalidated (AuthKeyUnregistered).")

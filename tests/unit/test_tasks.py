@@ -61,8 +61,8 @@ class TestProcessMessageTask:
 
     @pytest.mark.asyncio
     async def test_process_message_wraps_async(self) -> None:
-        """process_message task calls asyncio.run(_process_message(...))."""
-        with patch("mie.tasks.processing.asyncio.run") as mock_run:
+        """process_message task calls run_async(_process_message(...))."""
+        with patch("mie.tasks.processing.run_async") as mock_run:
             from mie.tasks.processing import process_message
 
             process_message.run(42)  # type: ignore[union-attr]
@@ -71,7 +71,7 @@ class TestProcessMessageTask:
     @pytest.mark.asyncio
     async def test_retry_on_exception(self) -> None:
         with patch(
-            "mie.tasks.processing.asyncio.run",
+            "mie.tasks.processing.run_async",
             side_effect=RuntimeError("boom"),
         ):
             from mie.tasks.processing import process_message

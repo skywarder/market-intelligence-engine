@@ -48,6 +48,21 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
+async def dispose_engine() -> None:
+    """Dispose the global engine's connection pool and reset singletons.
+
+    Must be called from within an active event loop (e.g., at the end of
+    ``asyncio.run()``).  This prevents asyncpg "another operation is in
+    progress" errors when successive ``asyncio.run()`` calls (as in Celery
+    ``-P solo`` tasks) reuse pooled connections bound to a now-closed loop.
+    """
+    global _engine, _session_factory
+    if _engine is not None:
+        await _engine.dispose()
+        _engine = None
+        _session_factory = None
+
+
 @asynccontextmanager
 async def get_session() -> AsyncIterator[AsyncSession]:
     factory = get_session_factory()

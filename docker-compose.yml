@@ -11,22 +11,6 @@ x-common: &common
   restart: unless-stopped
 
 services:
-  postgres:
-    image: pgvector/pgvector:pg15
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-mie}
-      POSTGRES_USER: ${POSTGRES_USER:-mie}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mie}"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    logging: *default-logging
-    restart: unless-stopped
-
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
@@ -45,14 +29,14 @@ services:
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     depends_on:
-      postgres:
+      redis:
         condition: service_healthy
 
   listener:
     <<: *common
     command: ["python", "-m", "mie.listener"]
     volumes:
-      - session_data:/app/sessions
+      - ./sessions:/app/sessions
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -79,7 +63,7 @@ services:
 
   beat:
     <<: *common
-    command: ["celery", "-A", "mie.tasks", "beat", "-l", "info"]
+    command: ["celery", "-A", "mie.tasks", "beat", "-l", "info", "-s", "/tmp/celerybeat-schedule"]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -103,6 +87,4 @@ services:
         condition: service_healthy
 
 volumes:
-  pg_data:
   redis_data:
-  session_data:

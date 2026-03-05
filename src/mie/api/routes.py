@@ -53,17 +53,21 @@ async def health() -> JSONResponse:
     except Exception:
         checks["listener"] = "error"
 
-    # 4. Celery worker
+    # 4. Celery worker (non-critical — inspect RPC is inherently flaky)
     try:
         from mie.tasks import celery_app
 
-        result = await asyncio.to_thread(lambda: celery_app.control.inspect().ping())
+        result = await asyncio.to_thread(
+            lambda: celery_app.control.inspect(timeout=3.0).ping()
+        )
         checks["celery_worker"] = "ok" if result else "error"
     except Exception:
         checks["celery_worker"] = "error"
 
+    # Core checks: DB, Redis, listener. Celery worker is advisory-only.
+    core_ok = all(checks[k] == "ok" for k in ("database", "redis", "listener"))
+    status_code = 200 if core_ok else 503
     all_ok = all(v == "ok" for v in checks.values())
-    status_code = 200 if all_ok else 503
     return JSONResponse(
         content={"status": "healthy" if all_ok else "degraded", "checks": checks},
         status_code=status_code,

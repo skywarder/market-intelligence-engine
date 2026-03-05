@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import datetime
+import json
 import logging
+import time
 
 import redis.asyncio as aioredis
 from aiogram import Router
@@ -23,15 +25,47 @@ logger = logging.getLogger(__name__)
 router = Router(name="status")
 
 
+def _fmt_elapsed(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60}s"
+    return f"{seconds // 3600}h {(seconds % 3600) // 60}m"
+
+
 @router.message(Command("status"))
 async def cmd_status(message: Message) -> None:
     today = datetime.date.today()
     settings = get_settings()
 
-    # Listener heartbeat (independent of DB session)
+    # Listener heartbeat + analyze job statuses
+    analyze_lines: list[str] = []
     try:
         r = aioredis.from_url(settings.redis_url)
         val = await r.get("mie:listener_heartbeat")
+        keys = await r.keys("mie:analyze:*")
+        if keys:
+            values = await r.mget(*keys)
+            now = time.time()
+            for key, raw in zip(keys, values):
+                if not raw:
+                    continue
+                group_id_str = key.split(":")[-1]
+                data = json.loads(raw)
+                status = data.get("status", "?")
+                started = data.get("started_at", now)
+                finished = data.get("finished_at")
+                if status == "running":
+                    elapsed = _fmt_elapsed(now - started)
+                    analyze_lines.append(f"  group {group_id_str}: running ({elapsed})")
+                elif status == "done":
+                    ago = _fmt_elapsed(now - finished) if finished else "?"
+                    analyze_lines.append(f"  group {group_id_str}: done {ago} ago")
+                elif status == "failed":
+                    ago = _fmt_elapsed(now - finished) if finished else "?"
+                    err = data.get("error", "")[:60]
+                    analyze_lines.append(f"  group {group_id_str}: FAILED {ago} ago — {err}")
         await r.aclose()
         listener_status = "connected" if val else "disconnected"
     except Exception:
@@ -90,6 +124,9 @@ async def cmd_status(message: Message) -> None:
         f"Today published: {today_published}",
         f"Today filtered: {today_filtered}",
     ]
+    if analyze_lines:
+        lines.append("Analysis jobs:")
+        lines.extend(analyze_lines)
     await message.answer("\n".join(lines))
 
 

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+from collections.abc import Coroutine
+from typing import Any
 
 import redis
 from celery import Celery
@@ -30,6 +33,26 @@ celery_app.config_from_object(
         "worker_prefetch_multiplier": 1,
     }
 )
+
+
+def run_async(coro: Coroutine[Any, Any, Any]) -> None:
+    """Run a coroutine via ``asyncio.run()`` and dispose the DB engine after.
+
+    Each ``asyncio.run()`` creates a new event loop.  Pooled asyncpg
+    connections are bound to the loop that created them, so they become
+    invalid once that loop is closed.  Disposing the engine before
+    ``asyncio.run()`` returns ensures the next task gets fresh connections.
+    """
+
+    async def _wrapper() -> None:
+        try:
+            await coro
+        finally:
+            from mie.db.engine import dispose_engine
+
+            await dispose_engine()
+
+    asyncio.run(_wrapper())
 
 
 @worker_init.connect  # type: ignore[misc]

@@ -5,7 +5,7 @@ import logging
 
 from celery.schedules import crontab
 
-from mie.tasks import celery_app
+from mie.tasks import celery_app, run_async
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ celery_app.conf.beat_schedule = {
 
 @celery_app.task  # type: ignore[misc]
 def report_dlq_size() -> None:
-    asyncio.run(_report_dlq_size())
+    run_async(_report_dlq_size())
 
 
 async def _report_dlq_size() -> None:
@@ -57,7 +57,7 @@ async def _report_dlq_size() -> None:
 
 @celery_app.task  # type: ignore[misc]
 def daily_stats_summary() -> None:
-    asyncio.run(_daily_stats_summary())
+    run_async(_daily_stats_summary())
 
 
 async def _daily_stats_summary() -> None:

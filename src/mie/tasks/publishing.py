@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from mie.tasks import celery_app
+from mie.tasks import celery_app, run_async
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ async def _publish_draft(draft_id: int) -> None:
 @celery_app.task  # type: ignore[misc]
 def edit_timeout(draft_id: int) -> None:
     """Revert draft to pending if edit not completed within 30 min."""
-    asyncio.run(_edit_timeout(draft_id))
+    run_async(_edit_timeout(draft_id))
 
 
 async def _edit_timeout(draft_id: int) -> None:
