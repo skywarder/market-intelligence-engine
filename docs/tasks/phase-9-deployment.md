@@ -14,7 +14,7 @@ Create a multi-stage Dockerfile:
 
 ### Stage 1: Builder
 ```dockerfile
-FROM python:3.11-slim AS builder
+FROM python:3.12-slim AS builder
 # Install uv
 # Copy pyproject.toml and uv.lock
 # Install dependencies
@@ -22,7 +22,7 @@ FROM python:3.11-slim AS builder
 
 ### Stage 2: Runtime
 ```dockerfile
-FROM python:3.11-slim
+FROM python:3.12-slim
 # Copy installed packages from builder
 # Copy source code
 # Set working directory
@@ -30,7 +30,7 @@ FROM python:3.11-slim
 ```
 
 Requirements:
-- Use `python:3.11-slim` as base.
+- Use `python:3.12-slim` as base.
 - Install `uv` for dependency management.
 - Multi-stage build to minimize image size.
 - Non-root user for security.
@@ -60,7 +60,7 @@ Implement the full Docker Compose configuration as specified in architecture doc
 | `bot` | `python -m mie.bot` | postgres, redis | always |
 | `worker` | `celery -A mie.tasks worker -l info -P solo` | postgres, redis | always |
 | `beat` | `celery -A mie.tasks beat -l info` | redis | always |
-| `api` | `uvicorn mie.api.app:app --host 0.0.0.0 --port 8000` | postgres, redis | unless-stopped |
+| `api` | `uvicorn mie.api.app:app --host 0.0.0.0 --port 8099` | postgres, redis | unless-stopped |
 
 ### Volumes
 - `pg_data` — PostgreSQL data.
@@ -70,7 +70,7 @@ Implement the full Docker Compose configuration as specified in architecture doc
 ### Health checks
 - `postgres`: `pg_isready -U mie`
 - `redis`: `redis-cli ping`
-- `api`: `curl -f http://localhost:8000/health`
+- `api`: `curl -f http://localhost:8099/health`
 
 ### Environment
 - All services use `env_file: .env`.
@@ -78,7 +78,7 @@ Implement the full Docker Compose configuration as specified in architecture doc
 
 ### Network
 - All services on a single internal Docker network.
-- Only `api` exposes port 8000 externally.
+- Only `api` exposes port 8099 externally.
 
 **Acceptance criteria:**
 - `docker compose up` starts all services.

@@ -3,7 +3,7 @@
 **Project:** Market Intelligence Engine
 **Start Date:** 2026-02-26
 **Target:** ~20–28 days
-**Last Updated:** 2026-03-04
+**Last Updated:** 2026-03-05
 
 ---
 
@@ -19,7 +19,7 @@
 | 6 | Publisher (rate limiter, sender) | Complete | ✓ | ✓ | RateLimiter done; sender/queue live in listener (architectural); FR-23 ban detection missing |
 | 7 | Channel Analyzer (backfill) | Complete | ✓ | ✓ | All 5 code tasks done; 7.6 in Phase 8; expert threshold uses >=4 not >=3 |
 | 8 | Task Queue + Health API | Complete | ✓ | ✓ | All 7 tasks done; /metrics missing avg_llm_latency_ms |
-| 9 | Deployment + E2E | Not Started | | | Only .env.example + repo integration tests done |
+| 9 | Deployment + E2E | Complete | ✓ | ✓ | All 8 tasks done; 3 minor checklist inaccuracies noted |
 
 ---
 
@@ -127,14 +127,14 @@ Note: listener/__main__.py was updated in this phase to wire in the real RateLim
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 9.1 | Dockerfile (multi-stage) | [ ] | No Dockerfile present |
-| 9.2 | Docker Compose | [ ] | No docker-compose.yml present |
-| 9.3 | Database migration on startup | [ ] | |
-| 9.4 | Environment configuration (.env.example) | [x] | .env.example committed; .env gitignored |
-| 9.5 | Logging configuration (structlog) | [ ] | structlog is a dependency but not configured in any service |
-| 9.6 | Telethon session bootstrap script | [ ] | No scripts/ directory |
-| 9.7 | Integration tests | [~] | tests/integration/test_repositories.py covers all DB repos; pipeline + approval flow tests missing |
-| 9.8 | E2E smoke test (manual checklist) | [ ] | |
+| 9.1 | Dockerfile (multi-stage) | [x] | builder (uv + deps) → runtime (python:3.12-slim); non-root user mie:mie (uid/gid 1000); /app/sessions dir for Telethon; no CMD (commands defined per-service in compose); .dockerignore present |
+| 9.2 | Docker Compose | [x] | 8 services: postgres, redis, migrate (one-shot), listener, bot, worker, beat, api; shared x-common anchor; healthchecks on postgres/redis/api; session_data volume; API on port 8099 |
+| 9.3 | Database migration on startup | [x] | migrate service runs alembic upgrade head (restart: "no"); all app services depend on migrate: condition: service_completed_successfully |
+| 9.4 | Environment configuration (.env.example) | [x] | All vars present incl. LOG_JSON; .env.prod also exists for manual deployment; .env gitignored via .dockerignore |
+| 9.5 | Logging configuration (structlog) | [x] | src/mie/logging.py: setup_logging(service, json_output, level); JSON vs console renderer; service name in every record; quiets telethon/aiogram/sqlalchemy/celery; called from all 4 entry points; note: tasks/__init__.py hardcodes json_output=True (ignores settings.log_json) |
+| 9.6 | Telethon session bootstrap script | [x] | scripts/auth_telegram.py: interactive TelegramClient.start() with dotenv; reads API_ID/HASH/session name/dir; prints authenticated user name + ID |
+| 9.7 | Integration tests | [x] | test_repositories.py (all DB repos), test_pipeline.py (processing pipeline, mocked LLM+Bot), test_approval_flow.py (draft status lifecycle); all use testcontainers real PostgreSQL |
+| 9.8 | E2E smoke test (manual checklist) | [x] | docs/e2e-checklist.md covering health, listener, group/keyword management, message processing, approval flow, publishing + rate limiting, config, channel analysis; 3 inaccuracies: references /addkeyword (should be /keywords add), /removekeyword (should be /keywords remove), and /analyze which is not yet implemented (blocked on Phase 8 Celery dispatch from bot) |
 
 ---
 

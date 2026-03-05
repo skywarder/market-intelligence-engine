@@ -10,7 +10,7 @@ Market Intelligence Engine (MIE) — a Python system that monitors Telegram sell
 
 ## Tech Stack
 
-- **Python 3.11+**, async-first (`asyncio` throughout)
+- **Python 3.12+**, async-first (`asyncio` throughout)
 - **Telethon** — Telegram user account (listening + publishing)
 - **aiogram 3.x** — Telegram bot (approval flow, admin commands)
 - **Amazon Bedrock** — LLM via `boto3` (Haiku for classification, Sonnet for generation)
@@ -90,22 +90,15 @@ Worker uses `-P solo` (single-threaded). Each task calls `asyncio.run(async_hand
 - **Runtime config**: thresholds and prompts stored in `config` DB table, cached in memory with 60-second TTL. Changeable via bot commands without restart.
 - **Circuit breaker**: 5 consecutive LLM failures in 2 min → open circuit → 5 min cooldown → half-open retry.
 
+## Code Style & Testing
+
+- **Ruff**: line-length 99, target Python 3.12. `RUF001` is suppressed in files containing Russian text (prompts, test assertions).
+- **mypy**: strict mode with `pydantic.mypy` plugin.
+- **pytest-asyncio**: `asyncio_mode = "auto"` — async test functions are collected automatically, no `@pytest.mark.asyncio` needed.
+- **Integration tests** (`tests/integration/`) use `testcontainers` to spin up a real PostgreSQL 15 container. The `session` fixture rolls back and cleans all tables between tests.
+
 ## Reference Documents
 
 - `docs/SRS-v1.md` — functional requirements (FR-1 through FR-35)
 - `docs/architecture.md` — component design, data flows, ADRs (ADR-1 through ADR-6)
 - `docs/tasks/` — phased development plan (9 phases, 60 tasks)
-
-## Development Phases
-
-| Phase | Modules | Dependencies |
-|-------|---------|-------------|
-| 1 | `settings`, `db/` | None |
-| 2 | `llm/` | Phase 1 |
-| 3 | `listener/` | Phase 1 |
-| 4 | `processing/` | Phase 1, 2 |
-| 5 | `bot/` | Phase 1 |
-| 6 | `publisher/` | Phase 1, 3 |
-| 7 | `analyzer/` | Phase 1, 2 |
-| 8 | `tasks/`, `api/` | All above |
-| 9 | Docker, deployment, E2E | All above |
