@@ -31,6 +31,10 @@ celery_app.config_from_object(
         "accept_content": ["json"],
         "task_acks_late": True,
         "worker_prefetch_multiplier": 1,
+        "task_routes": {
+            "mie.tasks.analysis.analyze_channel": {"queue": "analyze"},
+            "mie.tasks.analysis.reanalyze_all_channels": {"queue": "analyze"},
+        },
     }
 )
 

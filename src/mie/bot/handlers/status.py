@@ -39,11 +39,16 @@ async def cmd_status(message: Message) -> None:
     today = datetime.date.today()
     settings = get_settings()
 
-    # Listener heartbeat + analyze job statuses
+    # Listener heartbeat + analyze job statuses + task queue length + LLM counters
     analyze_lines: list[str] = []
+    task_queue_len: int | None = None
+    analyze_queue_len: int | None = None
+    llm_lines: list[str] = []
     try:
         r = aioredis.from_url(settings.redis_url)
         val = await r.get("mie:listener_heartbeat")
+        task_queue_len = await r.llen("celery")
+        analyze_queue_len = await r.llen("analyze")
         keys = await r.keys("mie:analyze:*")
         if keys:
             values = await r.mget(*keys)
@@ -66,6 +71,18 @@ async def cmd_status(message: Message) -> None:
                     ago = _fmt_elapsed(now - finished) if finished else "?"
                     err = data.get("error", "")[:60]
                     analyze_lines.append(f"  group {group_id_str}: FAILED {ago} ago — {err}")
+        for model in ("haiku", "sonnet"):
+            llm_keys = [
+                f"mie:llm:{model}:requests",
+                f"mie:llm:{model}:input_tokens",
+                f"mie:llm:{model}:output_tokens",
+            ]
+            reqs, inp, out = await r.mget(*llm_keys)
+            reqs_i, inp_i, out_i = int(reqs or 0), int(inp or 0), int(out or 0)
+            if reqs_i or inp_i or out_i:
+                llm_lines.append(
+                    f"  {model}: {reqs_i} req, {inp_i:,} in / {out_i:,} out tokens"
+                )
         await r.aclose()
         listener_status = "connected" if val else "disconnected"
     except Exception:
@@ -114,19 +131,29 @@ async def cmd_status(message: Message) -> None:
         )
         today_filtered = filtered_result.scalar_one()
 
+    listener_icon = "🟢" if listener_status == "connected" else "🔴"
     lines = [
-        f"Listener: {listener_status}",
-        f"Active groups: {len(groups)}",
-        f"Pending drafts: {len(pending)}",
-        f"Queued drafts: {len(queued)}",
-        f"Today messages: {today_messages}",
-        f"Today drafts: {today_drafts}",
-        f"Today published: {today_published}",
-        f"Today filtered: {today_filtered}",
+        f"{listener_icon} Listener: {listener_status}",
+        "",
+        f"📡 Active groups: {len(groups)}",
+        f"⏳ Pending drafts: {len(pending)}",
+        f"📬 Queued drafts: {len(queued)}",
+        f"⚙️ Task queue: {task_queue_len}" if task_queue_len is not None else "⚙️ Task queue: ?",
+        f"🔬 Analyze queue: {analyze_queue_len}" if analyze_queue_len is not None else "",
+        "",
+        f"💬 Today messages: {today_messages}",
+        f"✍️ Today drafts: {today_drafts}",
+        f"✅ Today published: {today_published}",
+        f"🚫 Today filtered: {today_filtered}",
     ]
     if analyze_lines:
-        lines.append("Analysis jobs:")
+        lines.append("")
+        lines.append("🔍 Analysis jobs:")
         lines.extend(analyze_lines)
+    if llm_lines:
+        lines.append("")
+        lines.append("🤖 LLM usage (lifetime):")
+        lines.extend(llm_lines)
     await message.answer("\n".join(lines))
 
 
