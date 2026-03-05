@@ -128,7 +128,8 @@ class TestContextBuilder:
 
     async def test_rag_enabled(self) -> None:
         session = AsyncMock()
-        cb = ContextBuilder(session)
+        embedder = MagicMock()
+        cb = ContextBuilder(session, embedder=embedder)
         msg = self._make_message("Вопрос про товары")
         group = self._make_group(rag_enabled=True)
 
@@ -160,7 +161,8 @@ class TestContextBuilder:
 
     async def test_empty_rag_results_returns_none(self) -> None:
         session = AsyncMock()
-        cb = ContextBuilder(session)
+        embedder = MagicMock()
+        cb = ContextBuilder(session, embedder=embedder)
         msg = self._make_message()
         group = self._make_group(rag_enabled=True)
 
@@ -225,6 +227,8 @@ def _mock_settings() -> MagicMock:
     s.aws_region = "us-east-1"
     s.bedrock_model_id = "model"
     s.bedrock_classifier_model_id = "classifier"
+    s.bedrock_embedding_model_id = "amazon.titan-embed-text-v2:0"
+    s.embedding_dimensions = 1024
     return s
 
 
@@ -273,6 +277,7 @@ class TestProcessMessage:
             patch(
                 "mie.processing.pipeline._notify_owner", new_callable=AsyncMock, return_value=555
             ),
+            patch("mie.processing.pipeline.BedrockEmbedder"),
         )
 
     def _setup_session_repos(self, mock_get_session: MagicMock) -> None:
@@ -302,8 +307,8 @@ class TestProcessMessage:
         return llm
 
     async def test_happy_path(self) -> None:
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4 as mock_notify:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4 as mock_notify, p5:
             self._setup_session_repos(mock_get_session)
             self._setup_llm(mock_llm_cls)
 
@@ -336,8 +341,8 @@ class TestProcessMessage:
     async def test_message_not_found(self) -> None:
         self.message_repo.get = AsyncMock(return_value=None)
 
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4 as mock_notify:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4 as mock_notify, p5:
             self._setup_session_repos(mock_get_session)
             self._setup_llm(mock_llm_cls)
 
@@ -363,8 +368,8 @@ class TestProcessMessage:
         self.message.text = "Привет всем!"  # No keyword match
         self.keyword_repo.get_active = AsyncMock(return_value=["реклам"])
 
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4, p5:
             self._setup_session_repos(mock_get_session)
             self._setup_llm(mock_llm_cls)
 
@@ -389,8 +394,8 @@ class TestProcessMessage:
     async def test_filtered_by_antispam(self) -> None:
         self.message.text = "Кратко"  # Too short
 
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4, p5:
             self._setup_session_repos(mock_get_session)
             self._setup_llm(mock_llm_cls)
 
@@ -413,8 +418,8 @@ class TestProcessMessage:
             self.message_repo.update_status.assert_called_with(1, "filtered")
 
     async def test_filtered_by_relevance(self) -> None:
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4, p5:
             self._setup_session_repos(mock_get_session)
             llm = MagicMock()
             # Low relevance score, not a question
@@ -446,8 +451,8 @@ class TestProcessMessage:
             self.draft_repo.create.assert_not_called()
 
     async def test_circuit_breaker_leaves_status_new(self) -> None:
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4, p5:
             self._setup_session_repos(mock_get_session)
             llm = MagicMock()
             llm.invoke_classifier = AsyncMock(side_effect=CircuitOpenError("open"))
@@ -476,8 +481,8 @@ class TestProcessMessage:
             self.message_repo.update_status.assert_not_called()
 
     async def test_draft_generation_error(self) -> None:
-        p1, p2, p3, p4 = self._patch_all()
-        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4:
+        p1, p2, p3, p4, p5 = self._patch_all()
+        with p1, p2 as mock_llm_cls, p3 as mock_get_session, p4, p5:
             self._setup_session_repos(mock_get_session)
             llm = MagicMock()
             classifier_json = (

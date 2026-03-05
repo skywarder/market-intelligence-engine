@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-1"
     bedrock_model_id: str = "us.anthropic.claude-sonnet-4-6-v1"
     bedrock_classifier_model_id: str = "us.anthropic.claude-haiku-4-5-20251001"
+    bedrock_embedding_model_id: str = "amazon.titan-embed-text-v2:0"
+    embedding_dimensions: int = 1024
 
     # Database
     database_url: str

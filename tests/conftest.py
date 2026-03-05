@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -15,7 +16,7 @@ from mie.db.repositories.config import ConfigRepository
 
 @pytest.fixture(scope="session")
 def postgres_container() -> Iterator[PostgresContainer]:
-    with PostgresContainer("postgres:15") as pg:
+    with PostgresContainer("pgvector/pgvector:pg15") as pg:
         yield pg
 
 
@@ -32,6 +33,7 @@ def create_tables(postgres_url: str) -> Iterator[None]:
     async def _setup() -> None:
         engine = create_async_engine(postgres_url)
         async with engine.begin() as conn:
+            await conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(Base.metadata.create_all)
         await engine.dispose()
 

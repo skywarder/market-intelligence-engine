@@ -5,6 +5,9 @@ from abc import ABC, abstractmethod
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mie.db.repositories.knowledge_documents import KnowledgeDocumentRepository
+from mie.llm.embeddings import BedrockEmbedder
+
 logger = logging.getLogger(__name__)
 
 
@@ -23,13 +26,20 @@ class NullRAGRetriever(RAGRetriever):
 
 
 class PgVectorRAGRetriever(RAGRetriever):
-    """Placeholder for pgvector-based RAG retrieval (full implementation later)."""
+    """Retrieves relevant knowledge documents via pgvector cosine similarity."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, embedder: BedrockEmbedder) -> None:
         self._session = session
+        self._embedder = embedder
 
     async def search(self, query: str, limit: int = 5) -> list[str]:
-        logger.debug(
-            "PgVectorRAGRetriever.search() called — returning empty (not yet implemented)"
-        )
-        return []
+        if not query.strip():
+            return []
+        try:
+            query_embedding = await self._embedder.embed(query)
+            repo = KnowledgeDocumentRepository(self._session)
+            docs = await repo.search_similar(query_embedding, limit=limit)
+            return [doc.content for doc in docs]
+        except Exception:
+            logger.exception("RAG retrieval failed, returning empty results")
+            return []

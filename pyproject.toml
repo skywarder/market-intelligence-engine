@@ -22,6 +22,7 @@ dependencies = [
     "aiogram>=3.13",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.34",
+    "pgvector>=0.3",
 ]
 
 [project.optional-dependencies]
@@ -57,6 +58,8 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 "tests/unit/test_tasks.py" = ["RUF001"]
 "tests/integration/test_pipeline.py" = ["RUF001"]
 "tests/integration/test_approval_flow.py" = ["RUF001"]
+"scripts/load_rag_documents.py" = ["RUF001"]
+"tests/unit/test_rag.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true
@@ -64,7 +67,7 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "redis.*", "testcontainers.*", "boto3.*", "botocore.*", "mypy_boto3_bedrock_runtime.*", "telethon.*", "aiogram.*", "fastapi.*", "uvicorn.*", "structlog.*"]
+module = ["celery.*", "redis.*", "testcontainers.*", "boto3.*", "botocore.*", "mypy_boto3_bedrock_runtime.*", "telethon.*", "aiogram.*", "fastapi.*", "uvicorn.*", "structlog.*", "pgvector.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

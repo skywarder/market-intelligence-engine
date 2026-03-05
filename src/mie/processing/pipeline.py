@@ -15,6 +15,7 @@ from mie.db.repositories.groups import GroupRepository
 from mie.db.repositories.keywords import KeywordRepository
 from mie.db.repositories.messages import MessageRepository
 from mie.llm.bedrock import BedrockLLM
+from mie.llm.embeddings import BedrockEmbedder
 from mie.llm.exceptions import CircuitOpenError, LLMInvocationError, LLMParseError
 from mie.llm.prompts import PromptManager
 from mie.llm.schemas import DraftResult
@@ -97,7 +98,8 @@ async def process_message(message_id: int) -> None:
             return
 
         # Step 7: Build context + generate draft
-        context_builder = ContextBuilder(session)
+        embedder = BedrockEmbedder(settings)
+        context_builder = ContextBuilder(session, embedder=embedder)
         context = await context_builder.build(message, thread_messages, group)
 
         system_prompt = await prompt_manager.get_system_prompt()
