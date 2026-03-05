@@ -81,7 +81,7 @@ Note: tests/unit/test_listener.py covers extract_text, on_new_message, send_draf
 | 5.5 | Keyword & blacklist commands | [x] | /keywords list/add/remove and /blacklist add/remove — all per spec |
 | 5.6 | Configuration commands | [x] | /setlimit, /setthreshold, /rag on/off [group_id], /autoanalyze on/off; note: /setthreshold param names differ from spec (has daily_limit/interval/delay_min/delay_max; missing max_replies/max_age/min_length/timezone) |
 | 5.7 | Queue management commands | [x] | /queue status (10-item preview), /queue flush, /queue clear with FSM "yes" confirmation |
-| 5.8 | Analysis & status commands | [~] | /status done with all today's counts; /analyze <group_id> NOT implemented (blocked on Phase 8 Celery task); /autoanalyze in config.py (5.6) |
+| 5.8 | Analysis & status commands | [x] | /status done; /analyze <group_id> dispatches analyze_channel Celery task (validates group exists first); /autoanalyze in config.py (5.6) |
 | 5.9 | Bot entry point (__main__.py) | [x] | asyncio.run(dp.start_polling(bot)); graceful shutdown via aiogram dispatcher |
 
 Tests: tests/unit/test_bot.py covers OwnerAuthMiddleware and parse_approval_callback.

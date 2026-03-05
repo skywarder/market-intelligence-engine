@@ -30,6 +30,9 @@ COPY --from=builder /app/src src
 COPY --from=builder /app/alembic alembic
 COPY --from=builder /app/alembic.ini alembic.ini
 
+# RDS CA certificate
+ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem certs/rds-ca.pem
+
 # Session directory for Telethon
 RUN mkdir -p /app/sessions && chown mie:mie /app/sessions
 

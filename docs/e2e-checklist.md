@@ -26,9 +26,9 @@ Manual checklist to verify the full system after `docker compose up -d`.
 
 ## Keyword Management (Bot)
 
-- [ ] `/addkeyword wildberries` adds keyword
+- [ ] `/keywords add wildberries` adds keyword
 - [ ] `/keywords` lists active keywords including `wildberries`
-- [ ] `/removekeyword wildberries` removes the keyword
+- [ ] `/keywords remove wildberries` removes the keyword
 
 ## Message Processing
 
@@ -53,7 +53,7 @@ Manual checklist to verify the full system after `docker compose up -d`.
 ## Config (Bot)
 
 - [ ] `/setthreshold relevance 0.7` updates the threshold
-- [ ] `/config` shows current configuration values
+- [ ] `/config` shows all current configuration values with their active settings
 
 ## Channel Analysis (Bot)
 

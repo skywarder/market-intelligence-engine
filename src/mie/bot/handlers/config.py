@@ -9,6 +9,7 @@ from aiogram.types import Message
 from mie.db.engine import get_session
 from mie.db.repositories.config import ConfigRepository
 from mie.db.repositories.groups import GroupRepository
+from mie.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -16,10 +17,14 @@ router = Router(name="config")
 
 _THRESHOLD_KEYS = {
     "relevance": ("relevance_threshold", float),
-    "daily_limit": ("daily_publish_limit", int),
-    "interval": ("min_publish_interval_minutes", int),
+    "max_replies": ("max_thread_replies", int),
+    "max_age": ("max_message_age_hours", int),
+    "min_length": ("min_message_length", int),
     "quiet_start": ("quiet_hours_start", int),
     "quiet_end": ("quiet_hours_end", int),
+    "timezone": ("timezone", str),
+    "daily_limit": ("daily_publish_limit", int),
+    "interval": ("min_publish_interval_minutes", int),
     "delay_min": ("publish_delay_min", int),
     "delay_max": ("publish_delay_max", int),
 }
@@ -125,3 +130,30 @@ async def cmd_autoanalyze(message: Message, command: CommandObject) -> None:
         await repo.set("auto_analyze_on_add", enabled)
 
     await message.answer(f"Auto-analyze {'enabled' if enabled else 'disabled'}.")
+
+
+@router.message(Command("config"))
+async def cmd_config(message: Message) -> None:
+    settings = get_settings()
+    _DEFAULTS: dict[str, object] = {
+        "relevance_threshold": settings.default_relevance_threshold,
+        "max_thread_replies": settings.default_max_thread_replies,
+        "max_message_age_hours": settings.default_max_message_age_hours,
+        "min_message_length": settings.default_min_message_length,
+        "quiet_hours_start": settings.default_quiet_hours_start,
+        "quiet_hours_end": settings.default_quiet_hours_end,
+        "timezone": "Europe/Moscow",
+        "daily_publish_limit": settings.default_daily_publish_limit,
+        "min_publish_interval_minutes": settings.default_min_publish_interval_minutes,
+        "publish_delay_min": settings.default_publish_delay_min,
+        "publish_delay_max": settings.default_publish_delay_max,
+    }
+
+    async with get_session() as session:
+        repo = ConfigRepository(session)
+        lines = ["<b>Current configuration:</b>"]
+        for param, (config_key, _) in _THRESHOLD_KEYS.items():
+            value = await repo.get(config_key, _DEFAULTS.get(config_key))
+            lines.append(f"  {param}: {value}")
+
+    await message.answer("\n".join(lines))

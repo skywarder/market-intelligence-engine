@@ -83,6 +83,6 @@ async def cmd_listgroups(message: Message) -> None:
     for i, g in enumerate(groups, 1):
         stat = stats_map.get(g.id)
         score = f", score={stat.engagement_score:.1f}" if stat and stat.engagement_score else ""
-        lines.append(f"{i}. {g.title or 'N/A'} (chat_id={g.telegram_chat_id}{score})")
+        lines.append(f"{i}. id={g.id} | {g.title or 'N/A'} (chat_id={g.telegram_chat_id}{score})")
 
     await message.answer("\n".join(lines))
