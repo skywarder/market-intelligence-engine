@@ -31,7 +31,9 @@ COPY --from=builder /app/alembic alembic
 COPY --from=builder /app/alembic.ini alembic.ini
 
 # RDS CA certificate
-ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem certs/rds-ca.pem
+RUN mkdir -p certs && \
+    python -c "import urllib.request; urllib.request.urlretrieve('https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem', 'certs/rds-ca.pem')" && \
+    chmod 644 certs/rds-ca.pem
 
 # Session directory for Telethon
 RUN mkdir -p /app/sessions && chown mie:mie /app/sessions
