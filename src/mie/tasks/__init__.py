@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+
+import redis
+from celery import Celery
+from celery.signals import task_failure
+
+logger = logging.getLogger(__name__)
+
+DLQ_KEY = "mie:dlq"
+
+# Use os.environ directly to avoid importing pydantic Settings at module level
+# (which would fail in test environments without .env)
+_REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+
+celery_app = Celery("mie")
+celery_app.config_from_object(
+    {
+        "broker_url": _REDIS_URL,
+        "result_backend": _REDIS_URL,
+        "task_serializer": "json",
+        "result_serializer": "json",
+        "accept_content": ["json"],
+        "task_acks_late": True,
+        "worker_prefetch_multiplier": 1,
+    }
+)
+
+
+@task_failure.connect  # type: ignore[misc]
+def on_task_failure(
+    sender: object,
+    task_id: str,
+    exception: BaseException,
+    args: list[object] | None,
+    kwargs: dict[str, object] | None,
+    traceback: object,
+    einfo: object,
+    **kw: object,
+) -> None:
+    """Push permanently failed tasks to DLQ (Redis list)."""
+    request = getattr(sender, "request", None)
+    max_retries = getattr(sender, "max_retries", 0)
+    retries = getattr(request, "retries", 0) if request else 0
+    name = getattr(sender, "name", "unknown")
+
+    if retries >= (max_retries or 0):
+        try:
+            r = redis.from_url(_REDIS_URL)
+            r.rpush(
+                DLQ_KEY,
+                json.dumps(
+                    {
+                        "task": name,
+                        "task_id": task_id,
+                        "args": args,
+                        "error": str(exception),
+                    }
+                ),
+            )
+            r.close()
+        except Exception:
+            logger.exception("Failed to push task %s to DLQ", task_id)
+
+
+# Import task modules to register them with celery_app
+from mie.tasks import analysis, periodic, processing, publishing  # noqa: E402, F401
+
+# Re-export key tasks for convenience (e.g. mie.tasks.process_message.delay(...))
+process_message = processing.process_message
+publish_draft = publishing.publish_draft
+edit_timeout = publishing.edit_timeout
+analyze_channel = analysis.analyze_channel

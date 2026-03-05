@@ -11,7 +11,8 @@ from telethon.errors import FloodWaitError
 
 from mie.db.engine import get_session
 from mie.db.repositories import DraftRepository, MessageRepository
-from mie.listener.publisher import RateLimiterPlaceholder, send_draft
+from mie.listener.publisher import send_draft
+from mie.publisher import RateLimiter
 from mie.settings import Settings
 
 if TYPE_CHECKING:
@@ -34,7 +35,7 @@ class PubSubSubscriber:
         self,
         listener: ListenerClient,
         settings: Settings,
-        rate_limiter: RateLimiterPlaceholder,
+        rate_limiter: RateLimiter,
     ) -> None:
         self._listener = listener
         self._settings = settings
@@ -63,7 +64,7 @@ class PubSubSubscriber:
                 logger.warning("Message not found for draft %d", draft_id)
                 return
 
-        allowed, reason = self._rate_limiter.can_publish(message.group_id)
+        allowed, reason = await self._rate_limiter.can_publish(message.group_id)
         if not allowed:
             logger.info("Rate limited draft %d: %s", draft_id, reason)
             return

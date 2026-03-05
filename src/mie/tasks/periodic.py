@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from celery.schedules import crontab
+
+from mie.tasks import celery_app
+
+logger = logging.getLogger(__name__)
+
+celery_app.conf.beat_schedule = {
+    "weekly-reanalysis": {
+        "task": "mie.tasks.analysis.reanalyze_all_channels",
+        "schedule": crontab(day_of_week=1, hour=3, minute=0),
+    },
+    "daily-dlq-report": {
+        "task": "mie.tasks.periodic.report_dlq_size",
+        "schedule": crontab(hour=9, minute=0),
+    },
+    "daily-stats-summary": {
+        "task": "mie.tasks.periodic.daily_stats_summary",
+        "schedule": crontab(hour=21, minute=0),
+    },
+}
+
+
+@celery_app.task  # type: ignore[misc]
+def report_dlq_size() -> None:
+    asyncio.run(_report_dlq_size())
+
+
+async def _report_dlq_size() -> None:
+    import redis.asyncio as aioredis
+    from aiogram import Bot
+
+    from mie.settings import get_settings
+    from mie.tasks import DLQ_KEY
+
+    settings = get_settings()
+    r = aioredis.from_url(settings.redis_url)
+    try:
+        size = await r.llen(DLQ_KEY)
+    finally:
+        await r.close()
+
+    if size > 0:
+        bot = Bot(token=settings.bot_token)
+        try:
+            await bot.send_message(
+                settings.owner_telegram_id,
+                f"DLQ has {size} failed task(s). Run /status for details.",
+            )
+        finally:
+            await bot.session.close()
+
+
+@celery_app.task  # type: ignore[misc]
+def daily_stats_summary() -> None:
+    asyncio.run(_daily_stats_summary())
+
+
+async def _daily_stats_summary() -> None:
+    import datetime
+
+    from aiogram import Bot
+    from sqlalchemy import Date, cast, func, select
+
+    from mie.db.engine import get_session
+    from mie.db.models import Draft
+    from mie.db.models import Message as DBMessage
+    from mie.db.repositories.groups import GroupRepository
+    from mie.settings import get_settings
+
+    today = datetime.date.today()
+
+    async with get_session() as session:
+        groups = await GroupRepository(session).get_active()
+
+        msg_count = (
+            await session.execute(
+                select(func.count())
+                .select_from(DBMessage)
+                .where(cast(DBMessage.created_at, Date) == today)
+            )
+        ).scalar_one()
+
+        draft_count = (
+            await session.execute(
+                select(func.count())
+                .select_from(Draft)
+                .where(cast(Draft.created_at, Date) == today)
+            )
+        ).scalar_one()
+
+        pub_count = (
+            await session.execute(
+                select(func.count())
+                .select_from(Draft)
+                .where(
+                    Draft.status == "published",
+                    cast(Draft.published_at, Date) == today,
+                )
+            )
+        ).scalar_one()
+
+        filtered_count = (
+            await session.execute(
+                select(func.count())
+                .select_from(DBMessage)
+                .where(
+                    DBMessage.status == "filtered",
+                    cast(DBMessage.created_at, Date) == today,
+                )
+            )
+        ).scalar_one()
+
+    text = (
+        f"Daily summary ({today}):\n"
+        f"Active groups: {len(groups)}\n"
+        f"Messages processed: {msg_count}\n"
+        f"Drafts generated: {draft_count}\n"
+        f"Published: {pub_count}\n"
+        f"Filtered: {filtered_count}"
+    )
+
+    settings = get_settings()
+    bot = Bot(token=settings.bot_token)
+    try:
+        await bot.send_message(settings.owner_telegram_id, text)
+    finally:
+        await bot.session.close()

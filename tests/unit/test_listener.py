@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from mie.listener.client import ListenerClient
 from mie.listener.handlers import extract_text, on_new_message
-from mie.listener.publisher import QueueDrainer, RateLimiterPlaceholder, send_draft
+from mie.listener.publisher import QueueDrainer, send_draft
 
 # ============================================================
 # Helpers
@@ -212,8 +212,8 @@ class TestOnNewMessage:
             # Should not raise — IntegrityError is caught and logged
             await on_new_message(event, listener)
 
-    async def test_handles_missing_tasks_module(self) -> None:
-        """When mie.tasks doesn't exist, ImportError is caught."""
+    async def test_dispatches_celery_task(self) -> None:
+        """When mie.tasks exists, process_message.delay() is called."""
         listener = _make_listener(active_chat_ids={100})
         listener.get_group_id.return_value = 1
 
@@ -225,23 +225,19 @@ class TestOnNewMessage:
         mock_repo = MagicMock()
         mock_repo.create = AsyncMock(return_value=mock_msg)
 
+        mock_task = MagicMock()
+
         with (
             patch("mie.listener.handlers.get_session") as mock_get_session,
             patch("mie.listener.handlers.MessageRepository", return_value=mock_repo),
+            patch("mie.tasks.process_message", mock_task),
         ):
             mock_get_session.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_get_session.return_value.__aexit__ = AsyncMock(return_value=False)
 
-            # Ensure mie.tasks is NOT importable
-            import sys
+            await on_new_message(event, listener)
 
-            modules_backup = sys.modules.pop("mie.tasks", None)
-            try:
-                # Should not raise even though tasks module is missing
-                await on_new_message(event, listener)
-            finally:
-                if modules_backup is not None:
-                    sys.modules["mie.tasks"] = modules_backup
+        mock_task.delay.assert_called_once_with(10)
 
 
 # ============================================================
@@ -297,19 +293,6 @@ class TestListenerClient:
 
 
 # ============================================================
-# RateLimiterPlaceholder Tests
-# ============================================================
-
-
-class TestRateLimiterPlaceholder:
-    def test_always_allows(self) -> None:
-        rl = RateLimiterPlaceholder()
-        allowed, reason = rl.can_publish(group_id=1)
-        assert allowed is True
-        assert reason is None
-
-
-# ============================================================
 # QueueDrainer Tests
 # ============================================================
 
@@ -319,7 +302,8 @@ class TestQueueDrainer:
         """drain_once does nothing when there are no queued drafts."""
         listener = _make_listener()
         settings = _make_settings()
-        rl = RateLimiterPlaceholder()
+        rl = AsyncMock()
+        rl.can_publish = AsyncMock(return_value=(True, None))
 
         mock_session = AsyncMock()
         mock_draft_repo = MagicMock()
@@ -343,33 +327,41 @@ class TestQueueDrainer:
         listener.get_chat_id.return_value = 100
         listener.client.send_message = AsyncMock()
         settings = _make_settings()
-        rl = RateLimiterPlaceholder()
+        rl = AsyncMock()
+        rl.can_publish = AsyncMock(return_value=(True, None))
 
         mock_draft = MagicMock()
         mock_draft.id = 1
         mock_draft.status = "queued"
         mock_draft.message_id = 10
 
+        mock_message = MagicMock()
+        mock_message.group_id = 1
+
         # For get_queued call
         mock_draft_repo_queued = MagicMock()
         mock_draft_repo_queued.get_queued = AsyncMock(return_value=[mock_draft])
 
-        # For re-check call
+        # For re-check call (DraftRepository + MessageRepository in same session)
         mock_draft_repo_recheck = MagicMock()
         mock_draft_repo_recheck.get = AsyncMock(return_value=mock_draft)
 
-        call_count = 0
-        repos = [mock_draft_repo_queued, mock_draft_repo_recheck]
+        mock_msg_repo = MagicMock()
+        mock_msg_repo.get = AsyncMock(return_value=mock_message)
+
+        draft_call_count = 0
+        draft_repos = [mock_draft_repo_queued, mock_draft_repo_recheck]
 
         def make_draft_repo(session: object) -> MagicMock:
-            nonlocal call_count
-            repo = repos[min(call_count, len(repos) - 1)]
-            call_count += 1
+            nonlocal draft_call_count
+            repo = draft_repos[min(draft_call_count, len(draft_repos) - 1)]
+            draft_call_count += 1
             return repo
 
         with (
             patch("mie.listener.publisher.get_session") as mock_get_session,
             patch("mie.listener.publisher.DraftRepository", side_effect=make_draft_repo),
+            patch("mie.listener.publisher.MessageRepository", return_value=mock_msg_repo),
             patch("mie.listener.publisher.send_draft", new_callable=AsyncMock) as mock_send,
         ):
             mock_get_session.return_value.__aenter__ = AsyncMock(return_value=AsyncMock())
@@ -383,6 +375,7 @@ class TestQueueDrainer:
             draft_id=1,
             settings=settings,
         )
+        rl.can_publish.assert_called_once_with(1)  # group_id from mock_message
 
 
 # ============================================================

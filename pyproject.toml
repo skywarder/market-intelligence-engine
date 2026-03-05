@@ -20,6 +20,8 @@ dependencies = [
     "jinja2>=3.1",
     "telethon>=1.36",
     "aiogram>=3.13",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
 ]
 
 [project.optional-dependencies]
@@ -52,6 +54,7 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 "tests/unit/test_channel_analyzer.py" = ["RUF001"]
 "src/mie/analyzer/classifier.py" = ["RUF001"]
 "src/mie/analyzer/report.py" = ["RUF001"]
+"tests/unit/test_tasks.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true
@@ -59,9 +62,15 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "redis.*", "testcontainers.*", "boto3.*", "botocore.*", "mypy_boto3_bedrock_runtime.*", "telethon.*", "aiogram.*"]
+module = ["celery.*", "redis.*", "testcontainers.*", "boto3.*", "botocore.*", "mypy_boto3_bedrock_runtime.*", "telethon.*", "aiogram.*", "fastapi.*", "uvicorn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pdfplumber>=0.11.9",
+]

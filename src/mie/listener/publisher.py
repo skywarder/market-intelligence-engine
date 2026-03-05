@@ -10,6 +10,7 @@ from telethon.errors import ChatWriteForbiddenError, FloodWaitError
 
 from mie.db.engine import get_session
 from mie.db.repositories import DraftRepository, MessageRepository
+from mie.publisher import RateLimiter
 from mie.settings import Settings
 
 if TYPE_CHECKING:
@@ -18,13 +19,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _DRAINER_INTERVAL = 60  # seconds
-
-
-class RateLimiterPlaceholder:
-    """Placeholder rate limiter. Always allows publishing. Replaced in Phase 6."""
-
-    def can_publish(self, group_id: int) -> tuple[bool, str | None]:
-        return (True, None)
 
 
 async def send_draft(
@@ -88,7 +82,7 @@ class QueueDrainer:
         self,
         listener: ListenerClient,
         settings: Settings,
-        rate_limiter: RateLimiterPlaceholder,
+        rate_limiter: RateLimiter,
     ) -> None:
         self._listener = listener
         self._settings = settings
@@ -106,8 +100,12 @@ class QueueDrainer:
                 fresh = await DraftRepository(session).get(draft.id)
                 if fresh is None or fresh.status != "queued":
                     continue
+                message = await MessageRepository(session).get(fresh.message_id)
+                if message is None:
+                    logger.warning("Message %d not found for draft %d", fresh.message_id, draft.id)
+                    continue
 
-            allowed, reason = self._rate_limiter.can_publish(draft.message_id)
+            allowed, reason = await self._rate_limiter.can_publish(message.group_id)
             if not allowed:
                 logger.debug("Rate limited draft %d: %s", draft.id, reason)
                 continue
