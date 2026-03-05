@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://redis:6379/0"
 
+    # Logging
+    log_json: bool = True
+
+    # Telegram session directory
+    telegram_session_dir: str = "sessions"
+
     # Default Thresholds
     default_relevance_threshold: float = 0.5
     default_daily_publish_limit: int = 5

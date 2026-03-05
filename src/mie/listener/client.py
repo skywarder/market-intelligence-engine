@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 
 from aiogram import Bot
 from telethon import TelegramClient
@@ -24,8 +25,10 @@ class ListenerClient:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        os.makedirs(settings.telegram_session_dir, exist_ok=True)
+        session_path = os.path.join(settings.telegram_session_dir, settings.telegram_session_name)
         self._client = TelegramClient(
-            settings.telegram_session_name,
+            session_path,
             settings.telegram_api_id,
             settings.telegram_api_hash,
         )

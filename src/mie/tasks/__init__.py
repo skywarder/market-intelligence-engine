@@ -6,7 +6,9 @@ import os
 
 import redis
 from celery import Celery
-from celery.signals import task_failure
+from celery.signals import task_failure, worker_init
+
+from mie.logging import setup_logging
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,12 @@ celery_app.config_from_object(
         "worker_prefetch_multiplier": 1,
     }
 )
+
+
+@worker_init.connect  # type: ignore[misc]
+def on_worker_init(**_kwargs: object) -> None:
+    """Configure structlog when the Celery worker starts."""
+    setup_logging("celery")
 
 
 @task_failure.connect  # type: ignore[misc]

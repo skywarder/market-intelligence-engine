@@ -11,6 +11,7 @@ from mie.listener.client import ListenerClient
 from mie.listener.handlers import register_handlers
 from mie.listener.publisher import QueueDrainer
 from mie.listener.pubsub import PubSubSubscriber
+from mie.logging import setup_logging
 from mie.publisher import RateLimiter
 from mie.settings import get_settings
 
@@ -34,12 +35,8 @@ async def _heartbeat_loop(redis_url: str) -> None:
 
 
 async def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-
     settings = get_settings()
+    setup_logging("listener", json_output=settings.log_json)
     engine = get_engine()
     listener = ListenerClient(settings)
     rate_limiter = RateLimiter(settings)
