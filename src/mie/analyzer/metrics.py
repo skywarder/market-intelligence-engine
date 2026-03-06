@@ -78,9 +78,12 @@ class MetricsCalculator:
         noise_ratio = noise_count / total
 
         # Normalized sub-metrics for weighted sum
+        # Caps calibrated to real Telegram seller group data:
+        # - density: 10 q/day is excellent (observed max ~9-10)
+        # - engagement: 5 replies/thread is excellent (observed max ~3)
         n_target = target_ratio
-        n_density = min(questions_per_day / 50, 1.0)
-        n_engagement = min(avg_replies / 10, 1.0)
+        n_density = min(questions_per_day / 10, 1.0)
+        n_engagement = min(avg_replies / 5, 1.0)
         n_expert = expert_score
         n_noise = noise_ratio
 
