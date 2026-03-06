@@ -37,7 +37,7 @@ async def health() -> JSONResponse:
 
     # 2. Redis
     try:
-        r = aioredis.from_url(settings.redis_url)
+        r = aioredis.from_url(settings.redis_url, decode_responses=True)
         await r.ping()
         await r.close()
         checks["redis"] = "ok"
@@ -46,7 +46,7 @@ async def health() -> JSONResponse:
 
     # 3. Listener heartbeat
     try:
-        r = aioredis.from_url(settings.redis_url)
+        r = aioredis.from_url(settings.redis_url, decode_responses=True)
         val = await r.get("mie:listener_heartbeat")
         await r.close()
         checks["listener"] = "ok" if val else "error"
@@ -124,7 +124,7 @@ async def metrics() -> dict[str, Any]:
     # LLM token counters (Redis, lifetime totals)
     llm_usage: dict[str, dict[str, int]] = {}
     try:
-        r = aioredis.from_url(settings.redis_url)
+        r = aioredis.from_url(settings.redis_url, decode_responses=True)
         async with r:
             for model in ("haiku", "sonnet"):
                 keys = [

@@ -28,7 +28,7 @@ def analyze_channel(self: object, group_id: int, skip_backfill: bool = False) ->
     started_at = time.time()
     _set_analyze_status(r, group_id, {"status": "running", "started_at": started_at})
     try:
-        run_async(_analyze_channel(group_id, skip_backfill))
+        run_async(_analyze_channel(group_id, skip_backfill), timeout=1100)
         _set_analyze_status(r, group_id, {
             "status": "done",
             "started_at": started_at,

@@ -42,13 +42,14 @@ async def cmd_status(message: Message) -> None:
     # Listener heartbeat + analyze job statuses + task queue length + LLM counters
     analyze_lines: list[str] = []
     task_queue_len: int | None = None
-    analyze_queue_len: int | None = None
+    analyze_queued: int = 0
+    analyze_running: int = 0
     llm_lines: list[str] = []
     try:
-        r = aioredis.from_url(settings.redis_url)
+        r = aioredis.from_url(settings.redis_url, decode_responses=True)
         val = await r.get("mie:listener_heartbeat")
         task_queue_len = await r.llen("celery")
-        analyze_queue_len = await r.llen("analyze")
+        analyze_queued = await r.llen("analyze")
         keys = await r.keys("mie:analyze:*")
         if keys:
             values = await r.mget(*keys)
@@ -62,6 +63,7 @@ async def cmd_status(message: Message) -> None:
                 started = data.get("started_at", now)
                 finished = data.get("finished_at")
                 if status == "running":
+                    analyze_running += 1
                     elapsed = _fmt_elapsed(now - started)
                     analyze_lines.append(f"  group {group_id_str}: running ({elapsed})")
                 elif status == "done":
@@ -139,7 +141,7 @@ async def cmd_status(message: Message) -> None:
         f"⏳ Pending drafts: {len(pending)}",
         f"📬 Queued drafts: {len(queued)}",
         f"⚙️ Task queue: {task_queue_len}" if task_queue_len is not None else "⚙️ Task queue: ?",
-        f"🔬 Analyze queue: {analyze_queue_len}" if analyze_queue_len is not None else "",
+        f"🔬 Analyze: {analyze_running} running, {analyze_queued} queued",
         "",
         f"💬 Today messages: {today_messages}",
         f"✍️ Today drafts: {today_drafts}",

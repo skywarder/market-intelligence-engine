@@ -574,7 +574,7 @@ class TestAnalyzeChannel:
         async def session_ctx():  # type: ignore[no-untyped-def]
             yield mock_session
 
-        mock_get_session.return_value = session_ctx()
+        mock_get_session.side_effect = lambda: session_ctx()
 
         # Patch repository constructors
         with (
@@ -637,7 +637,7 @@ class TestAnalyzeChannel:
         async def session_ctx():  # type: ignore[no-untyped-def]
             yield mock_session
 
-        mock_get_session.return_value = session_ctx()
+        mock_get_session.side_effect = lambda: session_ctx()
 
         with (
             patch("mie.analyzer.orchestrator.GroupRepository", return_value=mock_group_repo),

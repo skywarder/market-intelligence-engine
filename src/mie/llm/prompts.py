@@ -34,9 +34,9 @@ BATCH_CLASSIFICATION_SYSTEM_PROMPT = (
     "Ты — классификатор сообщений в группах продавцов маркетплейсов. "
     "Для каждого сообщения определи: является ли оно целевым вопросом, категорию, "
     "уровень экспертизы (1-5) и коммерческий потенциал (1-5).\n\n"
-    "Верни ответ строго в формате JSON-массива:\n"
-    '[{"message_index": <int>, "is_target_question": <bool>, '
-    '"category": "<str>", "expertise_level": <1-5>, "commercial_potential": <1-5>}, ...]'
+    'Верни ответ строго в формате JSON-объекта: {"items": [...]}\n'
+    'Пример: {"items": [{"message_index": 1, "is_target_question": true, '
+    '"category": "logistics", "expertise_level": 3, "commercial_potential": 4}]}'
 )
 
 # ---------------------------------------------------------------------------
