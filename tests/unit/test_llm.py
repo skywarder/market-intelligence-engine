@@ -248,9 +248,16 @@ class TestCircuitBreaker:
 # ============================================================
 
 
-def _make_bedrock_response(text: str) -> dict:
+def _make_bedrock_response(
+    text: str, input_tokens: int = 100, output_tokens: int = 50
+) -> dict:
     """Create a mock Bedrock response structure."""
-    body_content = json.dumps({"content": [{"text": text}]}).encode()
+    body_content = json.dumps(
+        {
+            "content": [{"text": text}],
+            "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
+        }
+    ).encode()
     body_mock = MagicMock()
     body_mock.read.return_value = body_content
     return {"body": body_mock}
@@ -271,8 +278,18 @@ def _make_llm(
     settings.aws_region = "us-east-1"
     settings.bedrock_model_id = model_id
     settings.bedrock_classifier_model_id = classifier_id
+    settings.redis_url = "redis://localhost:6379/0"
     with patch("mie.llm.bedrock.boto3.client"):
         return BedrockLLM(settings)
+
+
+@pytest.fixture(autouse=True)
+def mock_redis_track(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Suppress Redis calls in all BedrockLLM tests."""
+    monkeypatch.setattr(
+        "mie.llm.bedrock.BedrockLLM._track_usage",
+        AsyncMock(),
+    )
 
 
 class TestBedrockLLM:
@@ -342,6 +359,30 @@ class TestBedrockLLM:
             llm.circuit_breaker.record_failure()
         with pytest.raises(CircuitOpenError):
             await llm.invoke("system", "user")
+
+    async def test_track_usage_called_on_success(self) -> None:
+        llm = _make_llm()
+        llm._client.invoke_model = MagicMock(
+            return_value=_make_bedrock_response("ok", input_tokens=120, output_tokens=40)
+        )
+        track = AsyncMock()
+        llm._track_usage = track  # type: ignore[method-assign]
+        await llm.invoke("system", "user")
+        track.assert_awaited_once_with(
+            "us.anthropic.claude-sonnet-4-6-v1",
+            {"input_tokens": 120, "output_tokens": 40},
+        )
+
+    async def test_track_usage_not_called_on_failure(self) -> None:
+        llm = _make_llm()
+        llm._client.invoke_model = MagicMock(
+            side_effect=_make_client_error("ValidationException")
+        )
+        track = AsyncMock()
+        llm._track_usage = track  # type: ignore[method-assign]
+        with pytest.raises(LLMInvocationError):
+            await llm.invoke("system", "user")
+        track.assert_not_awaited()
 
 
 # ============================================================

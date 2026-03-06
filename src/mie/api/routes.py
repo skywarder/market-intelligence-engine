@@ -121,6 +121,26 @@ async def metrics() -> dict[str, Any]:
             )
         ).scalar_one()
 
+    # LLM token counters (Redis, lifetime totals)
+    llm_usage: dict[str, dict[str, int]] = {}
+    try:
+        r = aioredis.from_url(settings.redis_url)
+        async with r:
+            for model in ("haiku", "sonnet"):
+                keys = [
+                    f"mie:llm:{model}:input_tokens",
+                    f"mie:llm:{model}:output_tokens",
+                    f"mie:llm:{model}:requests",
+                ]
+                values = await r.mget(*keys)
+                llm_usage[model] = {
+                    "input_tokens": int(values[0] or 0),
+                    "output_tokens": int(values[1] or 0),
+                    "requests": int(values[2] or 0),
+                }
+    except Exception:
+        logger.warning("Could not read LLM usage from Redis")
+
     return {
         "messages_processed_today": msg_count,
         "drafts_generated_today": draft_count,
@@ -129,4 +149,5 @@ async def metrics() -> dict[str, Any]:
         "pending_drafts": len(pending),
         "queue_size": len(queued),
         "active_groups": len(groups),
+        "llm_usage": llm_usage,
     }

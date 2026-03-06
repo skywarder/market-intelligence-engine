@@ -4,6 +4,17 @@ A system that monitors Telegram seller groups, identifies relevant questions via
 
 **Hard constraint:** nothing is published without explicit owner approval (human-in-the-loop).
 
+## Single-User Design
+
+MIE is designed for **one owner**. Multi-user operation is not supported:
+
+- `OWNER_TELEGRAM_ID` is a single env var — `OwnerAuthMiddleware` rejects all messages from any other Telegram user ID
+- The database has no tenant/user dimension — groups, keywords, and drafts share a single flat namespace
+- Drafts are sent directly to the one owner's chat; there is no routing for multiple recipients
+- A single Telethon user-account session handles all publishing
+
+Supporting multiple users would require a tenant column on every table, per-user Telethon sessions, per-user bot state, and an auth system — a significant architectural change.
+
 ## How It Works
 
 ```

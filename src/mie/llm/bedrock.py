@@ -1,16 +1,20 @@
 import asyncio
 import enum
 import json
+import logging
 import re
 import time
 from typing import TypeVar
 
 import boto3
+import redis.asyncio as aioredis
 from botocore.exceptions import ClientError
 from pydantic import BaseModel
 
 from mie.llm.exceptions import CircuitOpenError, LLMInvocationError, LLMParseError
 from mie.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -74,6 +78,18 @@ class CircuitBreaker:
             self._failures.clear()
 
 
+def _short_model_name(model_id: str) -> str:
+    """Map a Bedrock model ID to a short human-readable name for Redis keys."""
+    lower = model_id.lower()
+    if "haiku" in lower:
+        return "haiku"
+    if "sonnet" in lower:
+        return "sonnet"
+    if "opus" in lower:
+        return "opus"
+    return model_id.split("/")[-1].split(":")[0]
+
+
 class BedrockLLM:
     """Async wrapper around Amazon Bedrock with retry and circuit breaker."""
 
@@ -84,6 +100,7 @@ class BedrockLLM:
         )
         self._model_id = settings.bedrock_model_id
         self._classifier_model_id = settings.bedrock_classifier_model_id
+        self._redis_url = settings.redis_url
         self._circuit_breaker = CircuitBreaker()
 
     @property
@@ -105,11 +122,12 @@ class BedrockLLM:
 
         for attempt in range(3):
             try:
-                result = await asyncio.to_thread(
+                text, usage = await asyncio.to_thread(
                     self._invoke_sync, system, user, resolved_model, max_tokens
                 )
                 self._circuit_breaker.record_success()
-                return result
+                await self._track_usage(resolved_model, usage)
+                return text
             except ClientError as exc:
                 error_code = exc.response.get("Error", {}).get("Code", "")
                 if error_code in _RETRYABLE_CODES and attempt < 2:
@@ -126,7 +144,9 @@ class BedrockLLM:
         self._circuit_breaker.record_failure()
         raise LLMInvocationError(str(last_error))
 
-    def _invoke_sync(self, system: str, user: str, model_id: str, max_tokens: int) -> str:
+    def _invoke_sync(
+        self, system: str, user: str, model_id: str, max_tokens: int
+    ) -> tuple[str, dict[str, int]]:
         body = json.dumps(
             {
                 "anthropic_version": "bedrock-2023-05-31",
@@ -142,7 +162,28 @@ class BedrockLLM:
             body=body,
         )
         response_body = json.loads(response["body"].read())
-        return str(response_body["content"][0]["text"])
+        usage: dict[str, int] = response_body.get("usage", {})
+        return str(response_body["content"][0]["text"]), usage
+
+    async def _track_usage(self, model_id: str, usage: dict[str, int]) -> None:
+        """Increment per-model token counters in Redis. Best-effort — never raises."""
+        if not usage:
+            return
+        input_tokens = usage.get("input_tokens", 0)
+        output_tokens = usage.get("output_tokens", 0)
+        if not input_tokens and not output_tokens:
+            return
+        name = _short_model_name(model_id)
+        try:
+            r = aioredis.from_url(self._redis_url)
+            async with r:
+                pipe = r.pipeline()
+                pipe.incrby(f"mie:llm:{name}:input_tokens", input_tokens)
+                pipe.incrby(f"mie:llm:{name}:output_tokens", output_tokens)
+                pipe.incr(f"mie:llm:{name}:requests")
+                await pipe.execute()
+        except Exception:
+            logger.debug("Failed to track LLM usage in Redis", exc_info=True)
 
     async def invoke_classifier(self, system: str, user: str) -> str:
         return await self.invoke(system, user, model_id=self._classifier_model_id, max_tokens=256)

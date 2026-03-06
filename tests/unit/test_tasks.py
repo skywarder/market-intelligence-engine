@@ -550,6 +550,7 @@ class TestMetricsEndpoint:
             "pending_drafts",
             "queue_size",
             "active_groups",
+            "llm_usage",
         }
         assert expected_keys == set(body.keys())
 
@@ -595,8 +596,11 @@ class TestMetricsEndpoint:
             resp = client.get("/metrics")
 
         body = resp.json()
-        for val in body.values():
-            assert isinstance(val, int)
+        for key, val in body.items():
+            if key == "llm_usage":
+                assert isinstance(val, dict)
+            else:
+                assert isinstance(val, int)
 
 
 # ============================================================
