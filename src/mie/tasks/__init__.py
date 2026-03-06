@@ -39,18 +39,21 @@ celery_app.config_from_object(
 )
 
 
-def run_async(coro: Coroutine[Any, Any, Any]) -> None:
+def run_async(coro: Coroutine[Any, Any, Any], *, timeout: float = 120) -> None:
     """Run a coroutine via ``asyncio.run()`` and dispose the DB engine after.
 
     Each ``asyncio.run()`` creates a new event loop.  Pooled asyncpg
     connections are bound to the loop that created them, so they become
     invalid once that loop is closed.  Disposing the engine before
     ``asyncio.run()`` returns ensures the next task gets fresh connections.
+
+    The *timeout* (seconds) prevents a hung coroutine from blocking the
+    single-threaded ``-P solo`` worker indefinitely.
     """
 
     async def _wrapper() -> None:
         try:
-            await coro
+            await asyncio.wait_for(coro, timeout=timeout)
         finally:
             from mie.db.engine import dispose_engine
 

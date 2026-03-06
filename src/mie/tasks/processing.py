@@ -7,7 +7,7 @@ from mie.tasks import celery_app, run_async
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(bind=True, max_retries=3, default_retry_delay=5)  # type: ignore[misc]
+@celery_app.task(bind=True, max_retries=3, default_retry_delay=5, soft_time_limit=60, time_limit=90)  # type: ignore[misc]
 def process_message(self: object, message_id: int) -> None:
     try:
         run_async(_process_message(message_id))
