@@ -22,13 +22,13 @@ def _set_analyze_status(r: sync_redis.Redis, group_id: int, payload: dict) -> No
         logger.warning("Failed to write analyze status for group %d", group_id)
 
 
-@celery_app.task(bind=True, max_retries=1, time_limit=1200)  # type: ignore[misc]
+@celery_app.task(bind=True, max_retries=1, time_limit=7200)  # type: ignore[misc]
 def analyze_channel(self: object, group_id: int, skip_backfill: bool = False) -> None:
     r = sync_redis.from_url(_REDIS_URL, decode_responses=True)
     started_at = time.time()
     _set_analyze_status(r, group_id, {"status": "running", "started_at": started_at})
     try:
-        run_async(_analyze_channel(group_id, skip_backfill), timeout=1100)
+        run_async(_analyze_channel(group_id, skip_backfill), timeout=7100)
         _set_analyze_status(r, group_id, {
             "status": "done",
             "started_at": started_at,
@@ -39,7 +39,7 @@ def analyze_channel(self: object, group_id: int, skip_backfill: bool = False) ->
             "status": "failed",
             "started_at": started_at,
             "finished_at": time.time(),
-            "error": str(exc),
+            "error": str(exc) or type(exc).__name__,
         })
         retry = getattr(self, "retry", None)
         if retry is not None:

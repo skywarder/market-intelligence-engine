@@ -160,7 +160,7 @@ async def cmd_status(message: Message) -> None:
 
 
 _USAGE_ANALYZE = (
-    "Usage: /analyze <group>\n"
+    "Usage: /analyze &lt;group&gt;\n"
     "Examples:\n"
     "  /analyze @groupname\n"
     "  /analyze https://t.me/groupname\n"

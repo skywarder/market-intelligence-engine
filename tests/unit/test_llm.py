@@ -78,25 +78,25 @@ class TestBatchClassificationItem:
         )
         assert item.expertise_level == 3
 
-    def test_expertise_level_out_of_range(self) -> None:
-        with pytest.raises(ValidationError):
-            BatchClassificationItem(
-                message_index=0,
-                is_target_question=True,
-                category="other",
-                expertise_level=0,
-                commercial_potential=3,
-            )
+    def test_expertise_level_clamped_to_min(self) -> None:
+        item = BatchClassificationItem(
+            message_index=0,
+            is_target_question=True,
+            category="other",
+            expertise_level=0,
+            commercial_potential=3,
+        )
+        assert item.expertise_level == 1
 
-    def test_commercial_potential_out_of_range(self) -> None:
-        with pytest.raises(ValidationError):
-            BatchClassificationItem(
-                message_index=0,
-                is_target_question=True,
-                category="other",
-                expertise_level=3,
-                commercial_potential=6,
-            )
+    def test_commercial_potential_clamped_to_max(self) -> None:
+        item = BatchClassificationItem(
+            message_index=0,
+            is_target_question=True,
+            category="other",
+            expertise_level=3,
+            commercial_potential=6,
+        )
+        assert item.commercial_potential == 5
 
     def test_batch_result(self) -> None:
         result = BatchClassificationResult(

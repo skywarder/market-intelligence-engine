@@ -20,14 +20,14 @@ router = Router(name="groups")
 _INVITE_RE = re.compile(r"^(https?://)?(t\.me|telegram\.me)/(joinchat/|\+)")
 
 _USAGE_ADDGROUP = (
-    "Usage: /addgroup <chat_id or username>\n"
+    "Usage: /addgroup &lt;chat_id or username&gt;\n"
     "Examples:\n"
     "  /addgroup -100123456\n"
     "  /addgroup @groupname\n"
     "  /addgroup https://t.me/groupname"
 )
 _USAGE_REMOVEGROUP = (
-    "Usage: /removegroup <chat_id or username>\n"
+    "Usage: /removegroup &lt;chat_id or username&gt;\n"
     "Examples:\n"
     "  /removegroup -100123456\n"
     "  /removegroup @groupname\n"

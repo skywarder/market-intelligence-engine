@@ -32,7 +32,7 @@ _THRESHOLD_KEYS = {
 
 
 _USAGE_SETLIMIT = (
-    "Usage: /setlimit <group> <N>\n"
+    "Usage: /setlimit &lt;group&gt; &lt;N&gt;\n"
     "Examples:\n"
     "  /setlimit @groupname 10\n"
     "  /setlimit https://t.me/groupname 5\n"

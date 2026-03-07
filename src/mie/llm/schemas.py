@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RelevanceResult(BaseModel):
@@ -45,6 +45,15 @@ class BatchClassificationItem(BaseModel):
     category: str
     expertise_level: int = Field(ge=1, le=5)
     commercial_potential: int = Field(ge=1, le=5)
+
+    @field_validator("expertise_level", "commercial_potential", mode="before")
+    @classmethod
+    def clamp_score(cls, v: object) -> int:
+        """Clamp LLM-returned scores to the valid 1–5 range."""
+        try:
+            return max(1, min(5, int(v)))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return 1
 
 
 class BatchClassificationResult(BaseModel):
