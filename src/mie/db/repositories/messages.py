@@ -20,6 +20,7 @@ class MessageRepository:
         text: str | None = None,
         reply_to_message_id: int | None = None,
         has_media: bool = False,
+        created_at: datetime.datetime | None = None,
     ) -> Message:
         message = Message(
             group_id=group_id,
@@ -30,6 +31,8 @@ class MessageRepository:
             reply_to_message_id=reply_to_message_id,
             has_media=has_media,
         )
+        if created_at is not None:
+            message.created_at = created_at
         self.session.add(message)
         await self.session.flush()
         return message

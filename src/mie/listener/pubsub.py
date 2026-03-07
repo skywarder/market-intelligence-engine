@@ -88,6 +88,10 @@ class PubSubSubscriber:
         chat_id = self._listener.get_chat_id(group_id)
         if chat_id is None:
             logger.warning("No chat_id for group %d in backfill", group_id)
+            await self._redis.publish(
+                CHANNEL_BACKFILL_DONE,
+                json.dumps({"group_id": group_id, "task_id": task_id, "count": 0}),
+            )
             return
 
         import datetime
@@ -119,19 +123,19 @@ class PubSubSubscriber:
                             text=text,
                             reply_to_message_id=reply_to_msg_id,
                             has_media=bool(getattr(msg, "media", None)),
+                            created_at=msg.date,
                         )
                         # Set status to backfill to avoid triggering pipeline
                         await repo.update_status(
                             (await repo.get_by_telegram_id(group_id, msg.id)).id,  # type: ignore[union-attr]
                             "backfill",
                         )
+                    count += 1
+                    if count % 500 == 0:
+                        logger.info("Backfill group %d: %d messages", group_id, count)
                 except Exception:
                     # Duplicates or other DB errors — skip
                     pass
-
-                count += 1
-                if count % 500 == 0:
-                    logger.info("Backfill group %d: %d messages", group_id, count)
 
         except FloodWaitError as e:
             logger.warning("FloodWait %ds during backfill of group %d", e.seconds, group_id)

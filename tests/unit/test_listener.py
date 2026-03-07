@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import datetime
+import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -8,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from mie.listener.client import ListenerClient
 from mie.listener.handlers import extract_text, on_new_message
 from mie.listener.publisher import QueueDrainer, send_draft
+from mie.listener.pubsub import PubSubSubscriber
 
 # ============================================================
 # Helpers
@@ -434,3 +438,154 @@ class TestSendDraft:
             result = await send_draft(listener=listener, draft_id=1, settings=settings)
 
         assert result is False
+
+
+# ============================================================
+# PubSubSubscriber._handle_backfill Tests
+# ============================================================
+
+
+def _make_pubsub_subscriber(
+    listener: MagicMock | None = None,
+) -> PubSubSubscriber:
+    """Build a PubSubSubscriber with mocked dependencies."""
+    _listener = listener or _make_listener()
+    _settings = _make_settings()
+    _rate_limiter = AsyncMock()
+    with patch("mie.listener.pubsub.aioredis"):
+        sub = PubSubSubscriber(_listener, _settings, _rate_limiter)
+    sub._redis = AsyncMock()
+    return sub
+
+
+class TestHandleBackfill:
+    async def test_no_chat_id_sends_backfill_done_with_zero(self) -> None:
+        """When get_chat_id returns None, backfill_done is published with count=0."""
+        listener = _make_listener()
+        listener.get_chat_id.return_value = None
+        sub = _make_pubsub_subscriber(listener)
+
+        data = json.dumps({"group_id": 1, "task_id": "abc123"})
+        await sub._handle_backfill(data)
+
+        sub._redis.publish.assert_called_once()
+        channel, payload_str = sub._redis.publish.call_args.args
+        assert channel == "mie:backfill_done"
+        payload = json.loads(payload_str)
+        assert payload["task_id"] == "abc123"
+        assert payload["group_id"] == 1
+        assert payload["count"] == 0
+
+    async def test_count_only_increments_on_success(self) -> None:
+        """count reflects only successfully inserted messages."""
+        listener = _make_listener()
+        listener.get_chat_id.return_value = 12345
+
+        now = datetime.datetime.now(tz=datetime.UTC)
+        msg_ok = SimpleNamespace(
+            id=1,
+            date=now - datetime.timedelta(hours=2),
+            text="ok",
+            sender_id=42,
+            reply_to=None,
+            media=None,
+        )
+        msg_fail = SimpleNamespace(
+            id=2,
+            date=now - datetime.timedelta(hours=1),
+            text="fail",
+            sender_id=43,
+            reply_to=None,
+            media=None,
+        )
+
+        async def iter_messages(*_args: object, **_kwargs: object):  # type: ignore[no-untyped-def]
+            yield msg_ok
+            yield msg_fail
+
+        listener.client.iter_messages = iter_messages
+        sub = _make_pubsub_subscriber(listener)
+
+        call_count = 0
+
+        mock_repo = MagicMock()
+        mock_created_msg = MagicMock()
+        mock_created_msg.id = 99
+
+        async def create_side_effect(**kwargs: object) -> MagicMock:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 2:
+                raise IntegrityError("dup", params=None, orig=Exception())
+            return mock_created_msg
+
+        mock_repo.create = AsyncMock(side_effect=create_side_effect)
+        mock_repo.get_by_telegram_id = AsyncMock(return_value=mock_created_msg)
+        mock_repo.update_status = AsyncMock()
+
+        mock_session = AsyncMock()
+
+        @asynccontextmanager
+        async def session_ctx():  # type: ignore[no-untyped-def]
+            yield mock_session
+
+        with (
+            patch("mie.listener.pubsub.get_session", side_effect=lambda: session_ctx()),
+            patch("mie.listener.pubsub.MessageRepository", return_value=mock_repo),
+        ):
+            data = json.dumps({"group_id": 1, "task_id": "test123"})
+            await sub._handle_backfill(data)
+
+        # Only 1 message should have been counted (the second failed)
+        payload = json.loads(sub._redis.publish.call_args.args[1])
+        assert payload["count"] == 1
+
+    async def test_created_at_passed_from_telegram(self) -> None:
+        """msg.date is passed as created_at to MessageRepository.create."""
+        listener = _make_listener()
+        listener.get_chat_id.return_value = 12345
+
+        msg_date = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(hours=1)
+        msg = SimpleNamespace(
+            id=1,
+            date=msg_date,
+            text="test",
+            sender_id=42,
+            reply_to=None,
+            media=None,
+        )
+
+        async def iter_messages(*_args: object, **_kwargs: object):  # type: ignore[no-untyped-def]
+            yield msg
+
+        listener.client.iter_messages = iter_messages
+        sub = _make_pubsub_subscriber(listener)
+
+        mock_created_msg = MagicMock()
+        mock_created_msg.id = 99
+        mock_repo = MagicMock()
+        mock_repo.create = AsyncMock(return_value=mock_created_msg)
+        mock_repo.get_by_telegram_id = AsyncMock(return_value=mock_created_msg)
+        mock_repo.update_status = AsyncMock()
+
+        mock_session = AsyncMock()
+
+        @asynccontextmanager
+        async def session_ctx():  # type: ignore[no-untyped-def]
+            yield mock_session
+
+        with (
+            patch("mie.listener.pubsub.get_session", side_effect=lambda: session_ctx()),
+            patch("mie.listener.pubsub.MessageRepository", return_value=mock_repo),
+        ):
+            data = json.dumps({"group_id": 1, "task_id": "test456"})
+            await sub._handle_backfill(data)
+
+        call_kwargs = mock_repo.create.call_args.kwargs
+        assert call_kwargs["created_at"] == msg_date
+
+    async def test_invalid_json_ignored(self) -> None:
+        """Invalid JSON in backfill message is silently ignored."""
+        sub = _make_pubsub_subscriber()
+        await sub._handle_backfill("not json")
+        sub._redis.publish.assert_not_called()
