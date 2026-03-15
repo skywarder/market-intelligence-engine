@@ -31,6 +31,7 @@ class ListenerClient:
             session_path,
             settings.telegram_api_id,
             settings.telegram_api_hash,
+            connection_retries=-1,
         )
         self._bot = Bot(token=settings.bot_token)
 

@@ -54,15 +54,28 @@ async def main() -> None:
 
     logger.info("Listener started, waiting for signals...")
 
-    # Wait for shutdown signal
+    # Wait for shutdown signal OR unexpected Telethon disconnect
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop_event.set)
 
-    await stop_event.wait()
-    logger.info("Shutdown signal received, stopping...")
+    stop_task = asyncio.create_task(stop_event.wait())
+    # client.disconnected is a Future (not a coroutine); pass it directly to asyncio.wait
+    disconnect_future = listener.client.disconnected
+    done, pending = await asyncio.wait(
+        [stop_task, disconnect_future], return_when=asyncio.FIRST_COMPLETED
+    )
+    for t in pending:
+        t.cancel()
+
+    clean_shutdown = stop_task in done
+    if not clean_shutdown:
+        exc = disconnect_future.exception() if disconnect_future.done() and not disconnect_future.cancelled() else None
+        logger.error("Telethon disconnected unexpectedly: %s — restarting container", exc)
+
+    logger.info("Shutdown signal received, stopping..." if clean_shutdown else "Stopping after disconnect...")
 
     heartbeat_task.cancel()
     await drainer.stop()
@@ -71,6 +84,8 @@ async def main() -> None:
     await engine.dispose()
 
     logger.info("Listener stopped.")
+    if not clean_shutdown:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
