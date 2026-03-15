@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,10 @@ if TYPE_CHECKING:
     from mie.listener.client import ListenerClient
 
 logger = logging.getLogger(__name__)
+
+# Cap concurrent DB sessions from message handlers to avoid pool exhaustion during bursts.
+# Leaves headroom in the pool for group refresh and pubsub operations.
+_DB_SEMAPHORE = asyncio.Semaphore(15)
 
 
 def extract_text(message: Any) -> str | None:
@@ -63,7 +68,7 @@ async def on_new_message(event: Any, listener: ListenerClient) -> None:
     has_media = bool(getattr(event.message, "media", None))
 
     try:
-        async with get_session() as session:
+        async with _DB_SEMAPHORE, get_session() as session:
             repo = MessageRepository(session)
             msg = await repo.create(
                 group_id=group_id,
