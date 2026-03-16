@@ -287,6 +287,53 @@ pytest -k "test_keyword"
 
 Integration tests use [testcontainers](https://testcontainers-python.readthedocs.io/) to spin up a PostgreSQL instance automatically.
 
+## EC2 Deployment Requirements
+
+The system runs 7 Docker containers (PostgreSQL is expected on RDS). Measured resource usage at idle with a few active groups:
+
+| Service | RAM (idle) |
+|---------|------------|
+| listener | ~230 MiB |
+| worker | ~200 MiB |
+| worker-analyze | ~200 MiB |
+| bot | ~140 MiB |
+| api | ~100 MiB |
+| beat | ~50 MiB |
+| redis | ~10 MiB |
+| **Total** | **~1 GB** |
+
+CPU usage is near zero — the workload is I/O-bound (Telegram polling, LLM API calls, DB queries). Spikes occur during backfill (downloading up to 10k messages) and batch classification.
+
+### Recommended instance
+
+| Resource | Minimum | Recommended |
+|----------|---------|-------------|
+| Instance type | t3.small | t3.medium |
+| vCPU | 2 | 2 |
+| RAM | 2 GB | 4 GB |
+| Disk (gp3) | 20 GB | 30 GB |
+
+- **t3.small (2 vCPU / 2 GB)** — works for low-traffic use (a few groups, light analysis). Tight on RAM during backfill + analysis.
+- **t3.medium (2 vCPU / 4 GB)** — comfortable headroom for concurrent analysis, multiple groups, and future growth.
+
+### Disk breakdown
+
+| Component | Size |
+|-----------|------|
+| Docker images (shared layers) | ~350 MB |
+| Container logs (json-file, capped) | up to 210 MB |
+| Redis data (AOF) | ~10 MB |
+| Telegram session file | <1 MB |
+| OS + Docker engine | ~3 GB |
+| Build cache (during `docker compose build`) | ~500 MB |
+| **Headroom for growth** | **~15 GB** |
+
+### Additional AWS resources
+
+- **RDS PostgreSQL 15** with pgvector extension (db.t3.micro is sufficient for low traffic)
+- **Security group** allowing outbound HTTPS (Telegram API, Bedrock API) and inbound on port 8099 (health endpoint, optional)
+- **IAM role** with `bedrock:InvokeModel` permission for the Bedrock models used (Claude Haiku, Claude Sonnet, Titan Embed V2)
+
 ## Production Notes
 
 - Set `LOG_JSON=true` (default) for structured JSON logging via structlog
