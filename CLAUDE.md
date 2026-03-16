@@ -83,6 +83,20 @@ Worker uses `-P solo` (single-threaded). Each task calls `asyncio.run(async_hand
 
 `drafts.status` tracks lifecycle state: `pending` → `queued` / `editing` → `published` / `ignored`. `drafts.approval_action` records the owner's decision (`publish`/`edit`/`ignore`). These are separate because a draft can have `approval_action='publish'` while `status='queued'` (rate-limited).
 
+## Database Connection
+
+All DB connections require **SSL with the RDS CA certificate**. The cert file lives at `certs/rds-ca.pem` (repo root). Connection strings must include `sslmode=require` and `sslrootcert=certs/rds-ca.pem`. Example `DATABASE_URL`:
+
+```
+postgresql+asyncpg://user:pass@host:5432/dbname?ssl=require&sslrootcert=certs/rds-ca.pem
+```
+
+For `psql` CLI access:
+
+```bash
+psql "host=... port=5432 dbname=... user=... password=... sslmode=require sslrootcert=certs/rds-ca.pem"
+```
+
 ## Key Design Decisions
 
 - **Two LLM models**: Haiku for classification (~10x cheaper), Sonnet for draft generation. ~90% of messages are filtered before reaching Sonnet.
