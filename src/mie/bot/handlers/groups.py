@@ -11,6 +11,7 @@ from aiogram.types import Message
 from mie.db.engine import get_session
 from mie.db.models import Group
 from mie.db.repositories.channel_stats import ChannelStatsRepository
+from mie.db.repositories.config import ConfigRepository
 from mie.db.repositories.groups import GroupRepository
 
 logger = logging.getLogger(__name__)
@@ -145,13 +146,23 @@ async def cmd_addgroup(message: Message, command: CommandObject) -> None:
                 return
             # Reactivate deactivated group
             await repo.update(existing.id, is_active=True, title=title)
-            await message.answer(
-                f"Group «{title}» reactivated (id={existing.id})."
-            )
-            return
-        group = await repo.create(telegram_chat_id=chat_id, title=title)
+            group_id = existing.id
+            reply = f"Group «{title}» reactivated (id={existing.id})."
+        else:
+            group = await repo.create(telegram_chat_id=chat_id, title=title)
+            group_id = group.id
+            reply = f"Group «{title}» added (id={group.id})."
 
-    await message.answer(f"Group «{title}» added (id={group.id}).")
+        config_repo = ConfigRepository(session)
+        auto_analyze = bool(await config_repo.get("auto_analyze_on_add", False))
+
+    await message.answer(reply)
+
+    if auto_analyze:
+        from mie.tasks.analysis import analyze_channel as analyze_channel_task
+
+        analyze_channel_task.delay(group_id)
+        await message.answer("Analysis started. Results will be sent when complete.")
 
 
 @router.message(Command("removegroup"))

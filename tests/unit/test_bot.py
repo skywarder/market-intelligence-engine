@@ -552,6 +552,8 @@ class TestGroupHandlers:
         repo.get_by_chat_id = AsyncMock(return_value=None)
         group = SimpleNamespace(id=1)
         repo.create = AsyncMock(return_value=group)
+        config_repo = AsyncMock()
+        config_repo.get = AsyncMock(return_value=False)
 
         msg = _make_message_obj()
         msg.bot.get_chat = AsyncMock(return_value=_make_chat())
@@ -561,6 +563,7 @@ class TestGroupHandlers:
         with (
             patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
             patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.ConfigRepository", return_value=config_repo),
         ):
             from mie.bot.handlers.groups import cmd_addgroup
 
@@ -576,6 +579,8 @@ class TestGroupHandlers:
         repo.get_by_chat_id = AsyncMock(return_value=None)
         group = SimpleNamespace(id=1)
         repo.create = AsyncMock(return_value=group)
+        config_repo = AsyncMock()
+        config_repo.get = AsyncMock(return_value=False)
 
         msg = _make_message_obj()
         msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100999, "WB Sellers"))
@@ -585,6 +590,7 @@ class TestGroupHandlers:
         with (
             patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
             patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.ConfigRepository", return_value=config_repo),
         ):
             from mie.bot.handlers.groups import cmd_addgroup
 
@@ -599,6 +605,8 @@ class TestGroupHandlers:
         repo.get_by_chat_id = AsyncMock(return_value=None)
         group = SimpleNamespace(id=1)
         repo.create = AsyncMock(return_value=group)
+        config_repo = AsyncMock()
+        config_repo.get = AsyncMock(return_value=False)
 
         msg = _make_message_obj()
         msg.bot.get_chat = AsyncMock(return_value=_make_chat(-100999, "WB Sellers"))
@@ -608,6 +616,7 @@ class TestGroupHandlers:
         with (
             patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
             patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.ConfigRepository", return_value=config_repo),
         ):
             from mie.bot.handlers.groups import cmd_addgroup
 
@@ -666,6 +675,8 @@ class TestGroupHandlers:
         repo = AsyncMock()
         repo.get_by_chat_id = AsyncMock(return_value=existing)
         repo.update = AsyncMock()
+        config_repo = AsyncMock()
+        config_repo.get = AsyncMock(return_value=False)
 
         msg = _make_message_obj()
         msg.bot.get_chat = AsyncMock(return_value=_make_chat())
@@ -675,6 +686,7 @@ class TestGroupHandlers:
         with (
             patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
             patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.ConfigRepository", return_value=config_repo),
         ):
             from mie.bot.handlers.groups import cmd_addgroup
 
@@ -682,6 +694,37 @@ class TestGroupHandlers:
 
         repo.update.assert_awaited_once_with(1, is_active=True, title="Test Group")
         assert "reactivated" in msg.answer.call_args[0][0]
+
+    async def test_addgroup_auto_analyze_triggers(self) -> None:
+        """When auto_analyze_on_add is True, analysis task is dispatched."""
+        repo = AsyncMock()
+        repo.get_by_chat_id = AsyncMock(return_value=None)
+        group = SimpleNamespace(id=5)
+        repo.create = AsyncMock(return_value=group)
+        config_repo = AsyncMock()
+        config_repo.get = AsyncMock(return_value=True)
+
+        msg = _make_message_obj()
+        msg.bot.get_chat = AsyncMock(return_value=_make_chat())
+        command = MagicMock()
+        command.args = "-100123456"
+
+        mock_task = MagicMock()
+
+        with (
+            patch("mie.bot.handlers.groups.get_session", _mock_session_ctx(repo)),
+            patch("mie.bot.handlers.groups.GroupRepository", return_value=repo),
+            patch("mie.bot.handlers.groups.ConfigRepository", return_value=config_repo),
+            patch("mie.tasks.analysis.analyze_channel", mock_task),
+        ):
+            from mie.bot.handlers.groups import cmd_addgroup
+
+            await cmd_addgroup(msg, command)
+
+        mock_task.delay.assert_called_once_with(5)
+        # Two answers: "added" + "Analysis started"
+        assert msg.answer.await_count == 2
+        assert "Analysis started" in msg.answer.call_args_list[1][0][0]
 
     async def test_addgroup_no_args(self) -> None:
         msg = _make_message_obj()
