@@ -24,6 +24,7 @@ def build_engine(database_url: str, ssl_ca: str | None = None) -> AsyncEngine:
         pool_size=20,
         max_overflow=0,
         pool_timeout=10,
+        pool_pre_ping=True,
         connect_args={**connect_args, "command_timeout": 30},
     )
 
