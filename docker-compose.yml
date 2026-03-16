@@ -36,7 +36,7 @@ services:
     <<: *common
     command: ["python", "-m", "mie.listener"]
     volumes:
-      - ./sessions:/app/sessions
+      - ./sessions:/app/sessions:z
     depends_on:
       migrate:
         condition: service_completed_successfully
