@@ -8,8 +8,24 @@ if docker compose version > /dev/null 2>&1; then
 elif command -v docker-compose > /dev/null 2>&1; then
     COMPOSE="docker-compose"
 else
-    echo "ERROR: Neither 'docker compose' nor 'docker-compose' found."
-    exit 1
+    echo "==> Docker Compose not found, installing plugin..."
+    DOCKER_CLI_PLUGINS="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+    mkdir -p "$DOCKER_CLI_PLUGINS"
+    ARCH=$(uname -m)
+    case "$ARCH" in
+        x86_64)  ARCH="x86_64" ;;
+        aarch64) ARCH="aarch64" ;;
+        *) echo "ERROR: Unsupported architecture: $ARCH"; exit 1 ;;
+    esac
+    curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${ARCH}" \
+        -o "$DOCKER_CLI_PLUGINS/docker-compose"
+    chmod +x "$DOCKER_CLI_PLUGINS/docker-compose"
+    if docker compose version > /dev/null 2>&1; then
+        COMPOSE="docker compose"
+    else
+        echo "ERROR: Failed to install Docker Compose plugin."
+        exit 1
+    fi
 fi
 echo "    Using: $COMPOSE"
 
