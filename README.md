@@ -144,7 +144,7 @@ All configuration is done through the Telegram bot. Open a chat with your bot an
 Keywords determine which messages get processed. Only messages containing at least one keyword pass the first filter.
 
 ```
-/keywords add wildberries
+/keywords add маркетплейс
 /keywords add маркетплейс
 /keywords add поставщик
 ```

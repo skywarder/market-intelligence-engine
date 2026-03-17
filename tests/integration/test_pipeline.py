@@ -48,7 +48,7 @@ async def group(session: AsyncSession) -> object:
 @pytest.fixture
 async def keyword(session: AsyncSession) -> None:
     repo = KeywordRepository(session)
-    await repo.add("wildberries")
+    await repo.add("маркетплейс")
 
 
 class TestPipelineHappyPath:
@@ -62,7 +62,7 @@ class TestPipelineHappyPath:
             telegram_message_id=1,
             user_id=99,
             username="seller",
-            text="Как увеличить продажи на wildberries? Подскажите стратегию.",
+            text="Как увеличить продажи на маркетплейсе? Подскажите стратегию.",
         )
         await session.commit()
         message_id = msg.id
@@ -170,7 +170,7 @@ class TestPipelineAntiSpam:
             telegram_message_id=3,
             user_id=55555,
             username="spammer",
-            text="Как продавать на wildberries? Нужен совет по карточкам.",
+            text="Как продавать на маркетплейсе? Нужен совет по карточкам.",
         )
         await session.commit()
         message_id = msg.id

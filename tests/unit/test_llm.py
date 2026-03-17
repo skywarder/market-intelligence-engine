@@ -141,16 +141,16 @@ class TestPromptManager:
         context = MessageContext(
             target_message="Как настроить рекламу?",
             thread_messages=["Я тоже хочу знать", "Уже пробовал, не помогло"],
-            group_title="Ozon Sellers",
+            group_title="Чат продавцов",
             group_category="advertising",
-            rag_documents=["Документ по рекламе на Ozon"],
+            rag_documents=["Документ по рекламе"],
         )
         result = manager.render_user_prompt(context)
         assert "Как настроить рекламу?" in result
-        assert "Ozon Sellers" in result
+        assert "Чат продавцов" in result
         assert "advertising" in result
         assert "Я тоже хочу знать" in result
-        assert "Документ по рекламе на Ozon" in result
+        assert "Документ по рекламе" in result
         assert "экспертный ответ" in result
 
     def test_render_user_prompt_minimal_context(self) -> None:

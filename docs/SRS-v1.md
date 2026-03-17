@@ -21,7 +21,7 @@ Additionally, the system evaluates new groups via retrospective analysis to help
 ## 1.1 Core Objectives
 
 1. Listen to configured Telegram groups in real time.
-2. Identify relevant questions about marketplace operations (Ozon, Wildberries).
+2. Identify relevant questions about marketplace operations.
 3. Generate expert-quality draft answers via LLM.
 4. Send drafts to the owner for approval via Telegram Bot.
 5. Publish approved answers on behalf of the user account.

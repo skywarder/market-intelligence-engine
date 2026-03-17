@@ -26,9 +26,9 @@ Manual checklist to verify the full system after `docker compose up -d`.
 
 ## Keyword Management (Bot)
 
-- [ ] `/keywords add wildberries` adds keyword
-- [ ] `/keywords` lists active keywords including `wildberries`
-- [ ] `/keywords remove wildberries` removes the keyword
+- [ ] `/keywords add маркетплейс` adds keyword
+- [ ] `/keywords` lists active keywords including `маркетплейс`
+- [ ] `/keywords remove маркетплейс` removes the keyword
 
 ## Message Processing
 

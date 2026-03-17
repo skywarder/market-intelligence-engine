@@ -43,3 +43,12 @@ htmlcov/
 
 /.env.prod
 certs/
+
+# Sensitive / operator-identifying docs
+docs/failed-draft-messages.csv
+docs/group-analysis.md
+docs/keywords-to-track.md
+docs/moysklad-keywords.md
+docs/for-rag/wb-guidelines.md
+docs/for-rag/ozon-content-guidelines.md
+docs/wb-guidelines-raw/

@@ -303,10 +303,10 @@ class TestConfigRepository:
 class TestKeywordRepository:
     async def test_add_and_get_active(self, session: AsyncSession) -> None:
         repo = KeywordRepository(session)
-        await repo.add("  Wildberries  ")
+        await repo.add("  Маркетплейс  ")
 
         active = await repo.get_active()
-        assert "wildberries" in active
+        assert "маркетплейс" in active
 
     async def test_remove(self, session: AsyncSession) -> None:
         repo = KeywordRepository(session)

@@ -89,7 +89,7 @@ class TestContextBuilder:
         msg.group_id = group_id
         return msg
 
-    def _make_group(self, title: str = "Ozon Sellers", rag_enabled: bool = False) -> MagicMock:
+    def _make_group(self, title: str = "Чат продавцов", rag_enabled: bool = False) -> MagicMock:
         group = MagicMock()
         group.title = title
         group.rag_enabled = rag_enabled
@@ -113,7 +113,7 @@ class TestContextBuilder:
         ctx = await cb.build(msg, thread, group)
         assert ctx.target_message == "Как настроить рекламу?"
         assert ctx.thread_messages == ["Предыдущее сообщение", "Ещё одно"]
-        assert ctx.group_title == "Ozon Sellers"
+        assert ctx.group_title == "Чат продавцов"
         assert ctx.group_category is None
         assert ctx.rag_documents is None
 
@@ -182,7 +182,7 @@ class TestContextBuilder:
 
 def _make_message_model(
     message_id: int = 1,
-    text: str = "Как настроить рекламу на Ozon?",
+    text: str = "Как настроить рекламу на маркетплейсе?",
     group_id: int = 1,
     user_id: int = 12345,
     telegram_message_id: int = 100,
@@ -203,7 +203,7 @@ def _make_message_model(
 
 def _make_group_model(
     group_id: int = 1,
-    title: str = "Ozon Sellers",
+    title: str = "Чат продавцов",
     rag_enabled: bool = False,
     daily_publish_limit: int = 5,
 ) -> MagicMock:
@@ -538,7 +538,7 @@ class TestNotifyOwner:
             result = await _notify_owner(
                 settings=settings,
                 draft_id=10,
-                group_title="Ozon Sellers",
+                group_title="Чат продавцов",
                 question_text="Как настроить рекламу?",
                 draft_text="Вот ответ на ваш вопрос.",
                 confidence=0.85,

@@ -18,7 +18,7 @@ class TestKeywordFilter:
     async def test_matches_single_keyword(self) -> None:
         kf = self._make_filter(["реклам"])
         await kf.ensure_loaded()
-        assert kf.matches("Как настроить рекламу на Ozon?") is True
+        assert kf.matches("Как настроить рекламу на маркетплейсе?") is True
 
     async def test_no_match(self) -> None:
         kf = self._make_filter(["реклам"])
@@ -26,9 +26,9 @@ class TestKeywordFilter:
         assert kf.matches("Привет всем!") is False
 
     async def test_case_insensitive(self) -> None:
-        kf = self._make_filter(["ozon"])
+        kf = self._make_filter(["маркетплейс"])
         await kf.ensure_loaded()
-        assert kf.matches("Продаю на OZON") is True
+        assert kf.matches("Продаю на МАРКЕТПЛЕЙСЕ") is True
 
     async def test_multi_word_phrase(self) -> None:
         kf = self._make_filter(["карточка товара"])
@@ -41,7 +41,7 @@ class TestKeywordFilter:
         assert kf.matches("Любой текст") is False
 
     async def test_empty_text(self) -> None:
-        kf = self._make_filter(["ozon"])
+        kf = self._make_filter(["маркетплейс"])
         await kf.ensure_loaded()
         assert kf.matches("") is False
 
