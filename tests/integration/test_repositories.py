@@ -186,6 +186,20 @@ class TestDraftRepository:
         assert found is not None
         assert found.generated_text == "Here is a draft answer."
 
+    async def test_long_risk_flag_is_stored(self, session: AsyncSession) -> None:
+        group = await GroupRepository(session).create(telegram_chat_id=-300099)
+        msg = await MessageRepository(session).create(
+            group_id=group.id, telegram_message_id=99, text="q?"
+        )
+        risk = "legal question: check the applicable regulation for this product " * 5
+        draft = await DraftRepository(session).create(
+            message_id=msg.id, generated_text="draft", risk_flag=risk
+        )
+        await session.flush()
+        found = await DraftRepository(session).get(draft.id)
+        assert found is not None
+        assert found.risk_flag == risk
+
     async def test_get_by_message_id(self, session: AsyncSession) -> None:
         group_repo = GroupRepository(session)
         group = await group_repo.create(telegram_chat_id=-300002)

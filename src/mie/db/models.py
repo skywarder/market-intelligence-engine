@@ -80,7 +80,7 @@ class Draft(Base):
     edited_text: Mapped[str | None] = mapped_column(Text)
     published_text: Mapped[str | None] = mapped_column(Text)
     confidence_score: Mapped[float | None] = mapped_column(Float)
-    risk_flag: Mapped[str | None] = mapped_column(String(50))
+    risk_flag: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     approval_action: Mapped[str | None] = mapped_column(String(20))
     bot_message_id: Mapped[int | None] = mapped_column(BigInteger)

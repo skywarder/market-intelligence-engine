@@ -26,7 +26,7 @@ DEFAULT_SYSTEM_PROMPT = (
     "Верни ответ строго в формате JSON (без markdown-обёртки):\n"
     '{"draft_answer": "<текст ответа>", '
     '"confidence_score": <число от 0.0 до 1.0>, '
-    '"risk_flag": "<краткое описание риска или null>"}'
+    '"risk_flag": "<риск одной короткой фразой или null>"}'
 )
 
 RELEVANCE_SYSTEM_PROMPT = (
