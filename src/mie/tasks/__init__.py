@@ -105,7 +105,7 @@ def on_task_failure(
 
 
 # Import task modules to register them with celery_app
-from mie.tasks import analysis, periodic, processing, publishing  # noqa: E402, F401
+from mie.tasks import analysis, outbox, periodic, processing, publishing  # noqa: E402, F401
 
 # Re-export key tasks for convenience (e.g. mie.tasks.process_message.delay(...))
 process_message = processing.process_message

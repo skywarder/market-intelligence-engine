@@ -19,6 +19,8 @@ from mie.llm.embeddings import BedrockEmbedder
 from mie.llm.exceptions import CircuitOpenError, LLMInvocationError, LLMParseError
 from mie.llm.prompts import PromptManager
 from mie.llm.schemas import DraftResult
+from mie.outbox import events
+from mie.outbox.emit import emit
 from mie.processing.context import ContextBuilder
 from mie.processing.filters import AntiSpamFilter, KeywordFilter
 from mie.processing.relevance import RelevanceScorer
@@ -91,6 +93,19 @@ async def process_message(message_id: int) -> None:
             category=result.category,
             is_question=result.is_question,
         )
+        await emit(
+            session,
+            events.MESSAGE_SCORED,
+            events.message_scored(
+                message,
+                group,
+                relevance_score=result.relevance_score,
+                category=result.category,
+                is_question=result.is_question,
+                thread_context=thread_texts,
+            ),
+            event_id=events.message_scored_event_id(message_id),
+        )
 
         if not await scorer.is_relevant(result):
             logger.info("Message %d not relevant (score=%.2f)", message_id, result.relevance_score)
@@ -122,6 +137,11 @@ async def process_message(message_id: int) -> None:
             generated_text=draft_result.draft_answer,
             confidence_score=draft_result.confidence_score,
             risk_flag=draft_result.risk_flag,
+        )
+        await emit(
+            session,
+            events.DRAFT_CREATED,
+            events.draft_created(draft, model=settings.bedrock_model_id),
         )
         await message_repo.update_status(message_id, "draft")
 

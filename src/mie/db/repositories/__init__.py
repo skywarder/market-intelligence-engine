@@ -6,6 +6,7 @@ from mie.db.repositories.groups import GroupRepository
 from mie.db.repositories.keywords import KeywordRepository
 from mie.db.repositories.knowledge_documents import KnowledgeDocumentRepository
 from mie.db.repositories.messages import MessageRepository
+from mie.db.repositories.outbound_events import OutboundEventRepository
 
 __all__ = [
     "BlacklistRepository",
@@ -16,4 +17,5 @@ __all__ = [
     "KeywordRepository",
     "KnowledgeDocumentRepository",
     "MessageRepository",
+    "OutboundEventRepository",
 ]

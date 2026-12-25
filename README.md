@@ -98,6 +98,15 @@ DATABASE_URL=postgresql+asyncpg://mie:your_secure_password@postgres:5432/mie
 
 The remaining variables have sensible defaults. See `.env.example` for the full list.
 
+Optional LeadGen integration (off while the URL is empty):
+
+```bash
+# LEADGEN_EVENTS_URL=https://leadgen.example/api/v1/integrations/mie/events
+# LEADGEN_EVENTS_SECRET=          # must equal MIE_EVENTS_SECRET on the LeadGen side
+```
+
+When enabled, events are written to the `outbound_events` table in the same transaction as the state change and delivered (HMAC-signed, with retries) by the `worker` container every 15 s. Events rejected with a 4xx (other than 408/429, which are retried) are marked `dead`; after fixing the cause, requeue them with `UPDATE outbound_events SET status='pending', attempts=0, next_attempt_at=now() WHERE status='dead';`. Deploy LeadGen before setting these variables. Setting the URL without the secret fails startup.
+
 ### 2. Bootstrap Telegram session
 
 The listener uses a Telegram user account (not the bot) to read group messages and publish replies. You must authenticate once before the first deploy:

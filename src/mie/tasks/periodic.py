@@ -22,6 +22,12 @@ celery_app.conf.beat_schedule = {
         "task": "mie.tasks.periodic.daily_stats_summary",
         "schedule": crontab(hour=21, minute=0),
     },
+    "deliver-outbound-events": {
+        "task": "mie.tasks.outbox.deliver_outbound_events",
+        "schedule": 15.0,
+        # Do not let runs pile up while the solo worker is busy
+        "options": {"expires": 15},
+    },
 }
 
 
@@ -44,15 +50,32 @@ async def _report_dlq_size() -> None:
     finally:
         await r.close()
 
+    dead = await _count_dead_events() if settings.leadgen_events_url else 0
+
+    lines = []
     if size > 0:
+        lines.append(f"DLQ has {size} failed task(s). Run /status for details.")
+    if dead > 0:
+        lines.append(f"{dead} LeadGen event(s) are dead (outbound_events).")
+
+    if lines:
         bot = Bot(token=settings.bot_token)
         try:
-            await bot.send_message(
-                settings.owner_telegram_id,
-                f"DLQ has {size} failed task(s). Run /status for details.",
-            )
+            await bot.send_message(settings.owner_telegram_id, "\n".join(lines))
         finally:
             await bot.session.close()
+
+
+async def _count_dead_events() -> int:
+    from mie.db.engine import get_session
+    from mie.db.repositories.outbound_events import OutboundEventRepository
+
+    try:
+        async with get_session() as session:
+            return await OutboundEventRepository(session).count_dead()
+    except Exception:
+        logger.exception("Failed to count dead outbound events")
+        return 0
 
 
 @celery_app.task  # type: ignore[misc]

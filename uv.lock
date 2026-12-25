@@ -1012,6 +1012,7 @@ dependencies = [
     { name = "boto3" },
     { name = "celery", extra = ["redis"] },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "jinja2" },
     { name = "pgvector" },
     { name = "pydantic" },
@@ -1035,7 +1036,6 @@ dev = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pdfplumber" },
 ]
 
@@ -1047,6 +1047,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.34" },
     { name = "celery", extras = ["redis"], specifier = ">=5.3" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "pgvector", specifier = ">=0.3" },
@@ -1066,10 +1067,7 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "pdfplumber", specifier = ">=0.11.9" },
-]
+dev = [{ name = "pdfplumber", specifier = ">=0.11.9" }]
 
 [[package]]
 name = "markupsafe"

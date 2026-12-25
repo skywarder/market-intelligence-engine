@@ -124,6 +124,11 @@ class TestPromptManager:
         config_repo.get = AsyncMock(return_value=config_value)
         return PromptManager(config_repo)
 
+    def test_default_system_prompt_asks_for_short_casual_reply(self) -> None:
+        assert "развёрнуто" not in DEFAULT_SYSTEM_PROMPT
+        assert "максимум 500" in DEFAULT_SYSTEM_PROMPT
+        assert "draft_answer" in DEFAULT_SYSTEM_PROMPT
+
     async def test_get_system_prompt_default(self) -> None:
         manager = self._make_manager(config_value=DEFAULT_SYSTEM_PROMPT)
         prompt = await manager.get_system_prompt()
@@ -151,7 +156,7 @@ class TestPromptManager:
         assert "advertising" in result
         assert "Я тоже хочу знать" in result
         assert "Документ по рекламе" in result
-        assert "экспертный ответ" in result
+        assert "короткий ответ в чат" in result
 
     def test_render_user_prompt_minimal_context(self) -> None:
         config_repo = MagicMock()
@@ -248,9 +253,7 @@ class TestCircuitBreaker:
 # ============================================================
 
 
-def _make_bedrock_response(
-    text: str, input_tokens: int = 100, output_tokens: int = 50
-) -> dict:
+def _make_bedrock_response(text: str, input_tokens: int = 100, output_tokens: int = 50) -> dict:
     """Create a mock Bedrock response structure."""
     body_content = json.dumps(
         {
@@ -271,8 +274,8 @@ def _make_client_error(code: str) -> ClientError:
 
 
 def _make_llm(
-    model_id: str = "us.anthropic.claude-sonnet-4-6-v1",
-    classifier_id: str = "us.anthropic.claude-haiku-4-5-20251001",
+    model_id: str = "us.anthropic.claude-sonnet-5-6",
+    classifier_id: str = "us.anthropic.claude-haiku-5-5",
 ) -> BedrockLLM:
     settings = MagicMock()
     settings.aws_region = "us-east-1"
@@ -335,8 +338,10 @@ class TestBedrockLLM:
         call_args = llm._client.invoke_model.call_args
         body = json.loads(call_args.kwargs.get("body", call_args[1].get("body", "")))
         assert body["max_tokens"] == 256
+        assert body["output_config"] == {"effort": "low"}
+        assert body["thinking"] == {"type": "disabled"}
         assert call_args.kwargs.get("modelId", call_args[1].get("modelId")) == (
-            "us.anthropic.claude-haiku-4-5-20251001"
+            "us.anthropic.claude-haiku-5-5"
         )
 
     async def test_invoke_generator_uses_correct_model(self) -> None:
@@ -347,10 +352,53 @@ class TestBedrockLLM:
         await llm.invoke_generator("system", "user")
         call_args = llm._client.invoke_model.call_args
         body = json.loads(call_args.kwargs.get("body", call_args[1].get("body", "")))
-        assert body["max_tokens"] == 2048
+        assert body["max_tokens"] == 4096
+        assert body["output_config"] == {"effort": "low"}
+        # Sonnet 5.6 rejects disabled thinking, so the generator must not send it.
+        assert "thinking" not in body
         assert call_args.kwargs.get("modelId", call_args[1].get("modelId")) == (
-            "us.anthropic.claude-sonnet-4-6-v1"
+            "us.anthropic.claude-sonnet-5-6"
         )
+
+    async def test_invoke_default_omits_optional_params(self) -> None:
+        llm = _make_llm()
+        llm._client.invoke_model = MagicMock(return_value=_make_bedrock_response("ok"))
+        await llm.invoke("system", "user")
+        body = json.loads(llm._client.invoke_model.call_args.kwargs["body"])
+        assert "output_config" not in body
+        assert "thinking" not in body
+
+    async def test_skips_thinking_blocks_and_joins_text(self) -> None:
+        llm = _make_llm()
+        body_mock = MagicMock()
+        body_mock.read.return_value = json.dumps(
+            {
+                "content": [
+                    {"type": "thinking", "thinking": "", "signature": "sig"},
+                    {"type": "text", "text": "Первая часть. "},
+                    {"type": "text", "text": "Вторая часть."},
+                ],
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            }
+        ).encode()
+        llm._client.invoke_model = MagicMock(return_value={"body": body_mock})
+        assert await llm.invoke("system", "user") == "Первая часть. Вторая часть."
+
+    async def test_no_text_block_raises(self) -> None:
+        llm = _make_llm()
+        body_mock = MagicMock()
+        body_mock.read.return_value = json.dumps(
+            {"content": [], "stop_reason": "refusal", "usage": {}}
+        ).encode()
+        llm._client.invoke_model = MagicMock(return_value={"body": body_mock})
+        track = AsyncMock()
+        llm._track_usage = track  # type: ignore[method-assign]
+        with pytest.raises(LLMInvocationError, match="refusal"):
+            await llm.invoke("system", "user")
+        # Tokens are still tracked, and an empty answer is not an outage.
+        track.assert_awaited_once()
+        assert llm.circuit_breaker.allow_request()
+        assert llm.circuit_breaker._failures == []
 
     async def test_circuit_breaker_blocks_when_open(self) -> None:
         llm = _make_llm()
@@ -369,15 +417,13 @@ class TestBedrockLLM:
         llm._track_usage = track  # type: ignore[method-assign]
         await llm.invoke("system", "user")
         track.assert_awaited_once_with(
-            "us.anthropic.claude-sonnet-4-6-v1",
+            "us.anthropic.claude-sonnet-5-6",
             {"input_tokens": 120, "output_tokens": 40},
         )
 
     async def test_track_usage_not_called_on_failure(self) -> None:
         llm = _make_llm()
-        llm._client.invoke_model = MagicMock(
-            side_effect=_make_client_error("ValidationException")
-        )
+        llm._client.invoke_model = MagicMock(side_effect=_make_client_error("ValidationException"))
         track = AsyncMock()
         llm._track_usage = track  # type: ignore[method-assign]
         with pytest.raises(LLMInvocationError):

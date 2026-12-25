@@ -116,3 +116,17 @@ psql "host=... port=5432 dbname=... user=... password=... sslmode=require sslroo
 - `docs/SRS-v1.md` — functional requirements (FR-1 through FR-35)
 - `docs/architecture.md` — component design, data flows, ADRs (ADR-1 through ADR-6)
 - `docs/tasks/` — phased development plan (9 phases, 60 tasks)
+
+## Claude Code Model Workflow
+
+The project is configured (`.claude/settings.json`) with the `opusplan` model:
+
+- **Planning & design** — Opus 5.5. Enter plan mode (Shift+Tab) for any non-trivial task; Opus
+  produces the plan/design.
+- **Implementation & tests** — Sonnet 5.6. After the plan is approved, execution switches to
+  Sonnet automatically. The `implementer` subagent (Sonnet) can also be delegated to.
+- **Review** — Opus 5.5. After implementing, run the `reviewer` subagent (`.claude/agents/reviewer.md`)
+  on the diff before committing, and address its findings.
+
+Model aliases resolve via `ANTHROPIC_DEFAULT_OPUS_MODEL` / `ANTHROPIC_DEFAULT_SONNET_MODEL`
+(set in user settings for Bedrock).

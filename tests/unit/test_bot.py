@@ -59,6 +59,7 @@ def _make_draft(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=draft_id,
+        message_id=10,
         status=status,
         generated_text=generated_text,
         edited_text=edited_text,

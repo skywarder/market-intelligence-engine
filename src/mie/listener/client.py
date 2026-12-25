@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import logging
 import os
 
@@ -11,6 +12,8 @@ from telethon.errors import AuthKeyUnregisteredError
 
 from mie.db.engine import get_session
 from mie.db.repositories import GroupRepository
+from mie.outbox import events
+from mie.outbox.emit import emit
 from mie.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -39,6 +42,10 @@ class ListenerClient:
         self._group_id_to_chat_id: dict[int, int] = {}
         self._active_chat_ids: set[int] = set()
         self._refresh_task: asyncio.Task[None] | None = None
+
+        # Health signals reported to LeadGen via the listener.health heartbeat
+        self.flood_wait_until: datetime.datetime | None = None
+        self.last_message_at: datetime.datetime | None = None
 
     @property
     def client(self) -> TelegramClient:
@@ -96,6 +103,7 @@ class ListenerClient:
                 break
             except AuthKeyUnregisteredError:
                 await self.alert_owner("Telegram session invalidated (AuthKeyUnregistered).")
+                await self.report_health("unauthorized")
                 raise
             except ConnectionError:
                 if attempt == _MAX_CONNECT_ATTEMPTS:
@@ -119,6 +127,18 @@ class ListenerClient:
                 await self._refresh_task
         await self._client.disconnect()
         await self._bot.session.close()
+
+    async def report_health(self, status: events.SessionStatus) -> None:
+        """Best effort: enqueue a ``listener.health`` event (the worker delivers it)."""
+        try:
+            async with get_session() as session:
+                await emit(
+                    session,
+                    events.LISTENER_HEALTH,
+                    events.listener_health(status, self.last_message_at),
+                )
+        except Exception:
+            logger.exception("Failed to enqueue listener.health")
 
     async def alert_owner(self, text: str) -> None:
         try:

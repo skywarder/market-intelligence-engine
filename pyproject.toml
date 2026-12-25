@@ -23,6 +23,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.34",
     "pgvector>=0.3",
+    "httpx>=0.28",
 ]
 
 [project.optional-dependencies]
@@ -60,6 +61,8 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 "tests/integration/test_approval_flow.py" = ["RUF001"]
 "scripts/load_rag_documents.py" = ["RUF001"]
 "tests/unit/test_rag.py" = ["RUF001"]
+"tests/unit/test_outbox.py" = ["RUF001"]
+"tests/integration/test_outbox.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true
@@ -76,6 +79,5 @@ asyncio_mode = "auto"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pdfplumber>=0.11.9",
 ]

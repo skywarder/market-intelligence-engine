@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import signal
 
@@ -12,6 +13,7 @@ from mie.listener.handlers import register_handlers
 from mie.listener.publisher import QueueDrainer
 from mie.listener.pubsub import PubSubSubscriber
 from mie.logging import setup_logging
+from mie.outbox.events import SessionStatus
 from mie.publisher import RateLimiter
 from mie.settings import get_settings
 
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 HEARTBEAT_KEY = "mie:listener_heartbeat"
 HEARTBEAT_TTL = 120
 HEARTBEAT_INTERVAL = 60
+LEADGEN_HEARTBEAT_INTERVAL = 300
 
 
 async def _heartbeat_loop(redis_url: str) -> None:
@@ -32,6 +35,26 @@ async def _heartbeat_loop(redis_url: str) -> None:
         pass
     finally:
         await r.close()
+
+
+async def _session_status(listener: ListenerClient) -> SessionStatus:
+    try:
+        connected = listener.client.is_connected()
+        if connected and not await listener.client.is_user_authorized():
+            return "unauthorized"
+        flood_until = listener.flood_wait_until
+        if flood_until is not None and flood_until > datetime.datetime.now(datetime.UTC):
+            return "flood_wait"
+        return "ok" if connected else "error"
+    except Exception:
+        logger.exception("Failed to determine session status")
+        return "error"
+
+
+async def _leadgen_heartbeat_loop(listener: ListenerClient) -> None:
+    while True:
+        await listener.report_health(await _session_status(listener))
+        await asyncio.sleep(LEADGEN_HEARTBEAT_INTERVAL)
 
 
 async def main() -> None:
@@ -51,6 +74,7 @@ async def main() -> None:
     await drainer.start()
 
     heartbeat_task = asyncio.create_task(_heartbeat_loop(settings.redis_url))
+    leadgen_heartbeat_task = asyncio.create_task(_leadgen_heartbeat_loop(listener))
 
     logger.info("Listener started, waiting for signals...")
 
@@ -78,6 +102,7 @@ async def main() -> None:
     logger.info("Shutdown signal received, stopping..." if clean_shutdown else "Stopping after disconnect...")
 
     heartbeat_task.cancel()
+    leadgen_heartbeat_task.cancel()
     await drainer.stop()
     await pubsub.stop()
     await listener.stop()

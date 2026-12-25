@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -83,6 +84,8 @@ async def on_new_message(event: Any, listener: ListenerClient) -> None:
     except IntegrityError:
         logger.debug("Duplicate message %d in group %d", event.message.id, group_id)
         return
+
+    listener.last_message_at = datetime.datetime.now(datetime.UTC)
 
     # Dispatch Celery task (lazy import — tasks module may not exist yet)
     try:

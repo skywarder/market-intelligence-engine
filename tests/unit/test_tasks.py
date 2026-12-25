@@ -23,6 +23,7 @@ def _fake_settings(**overrides: Any) -> SimpleNamespace:
         "redis_url": REDIS_URL,
         "bot_token": "fake:token",
         "owner_telegram_id": OWNER_ID,
+        "leadgen_events_url": "",
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -298,6 +299,24 @@ class TestPeriodicTasks:
             )
             assert "3" in str(msg_text)
 
+    async def test_report_includes_dead_leadgen_events(self) -> None:
+        mock_redis = AsyncMock()
+        mock_redis.llen = AsyncMock(return_value=0)
+        mock_bot = AsyncMock()
+        settings = _fake_settings(leadgen_events_url="https://leadgen.test")
+
+        with (
+            patch("mie.settings.get_settings", return_value=settings),
+            patch("redis.asyncio.from_url", return_value=mock_redis),
+            patch("aiogram.Bot", return_value=mock_bot),
+            patch("mie.tasks.periodic._count_dead_events", AsyncMock(return_value=2)),
+        ):
+            from mie.tasks.periodic import _report_dlq_size
+
+            await _report_dlq_size()
+
+        assert "2 LeadGen event(s) are dead" in mock_bot.send_message.call_args[0][1]
+
     @pytest.mark.asyncio
     async def test_daily_stats_summary_sends_formatted(self) -> None:
         mock_repo = AsyncMock()
@@ -351,6 +370,7 @@ class TestBeatSchedule:
         assert "weekly-reanalysis" in schedule
         assert "daily-dlq-report" in schedule
         assert "daily-stats-summary" in schedule
+        assert schedule["deliver-outbound-events"]["schedule"] == 15.0
 
     def test_weekly_reanalysis_targets_correct_task(self) -> None:
         from mie.tasks import celery_app

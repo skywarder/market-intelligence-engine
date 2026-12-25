@@ -118,6 +118,8 @@ class BatchClassifier:
                 user,
                 model_id=self._settings.bedrock_classifier_model_id,
                 max_tokens=4096,
+                effort="low",
+                thinking=False,
             )
             parsed = BedrockLLM.parse_json(raw, BatchClassificationResult)
         except CircuitOpenError:

@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -67,3 +68,11 @@ async def session(postgres_url: str) -> AsyncIterator[AsyncSession]:
 @pytest.fixture(autouse=True)
 def clear_config_cache() -> None:
     ConfigRepository.clear_cache()
+
+
+@pytest.fixture(autouse=True)
+def leadgen_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the LeadGen outbox off by default, independent of any local ``.env``."""
+    monkeypatch.setattr(
+        "mie.outbox.emit.get_settings", lambda: SimpleNamespace(leadgen_events_url="")
+    )

@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import time
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 import boto3
 import redis.asyncio as aioredis
@@ -21,6 +21,13 @@ T = TypeVar("T", bound=BaseModel)
 _RETRYABLE_CODES = frozenset(
     {"ThrottlingException", "ServiceUnavailableException", "ModelTimeoutException"}
 )
+
+
+class _EmptyResponseError(LLMInvocationError):
+    """The model responded successfully but produced no text block."""
+
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 _CODE_FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
@@ -113,7 +120,15 @@ class BedrockLLM:
         user: str,
         model_id: str | None = None,
         max_tokens: int = 2048,
+        effort: Effort | None = None,
+        thinking: bool = True,
     ) -> str:
+        """Invoke a Claude model on Bedrock and return the concatenated text output.
+
+        ``effort`` maps to ``output_config.effort``. ``thinking=False`` disables thinking,
+        which Haiku 5.5 accepts at effort ``high`` or below; Sonnet 5.6 rejects it, so keep
+        the default for the generator model.
+        """
         if not self._circuit_breaker.allow_request():
             raise CircuitOpenError("Circuit breaker is open")
 
@@ -122,11 +137,17 @@ class BedrockLLM:
 
         for attempt in range(3):
             try:
-                text, usage = await asyncio.to_thread(
-                    self._invoke_sync, system, user, resolved_model, max_tokens
+                text, usage, stop_reason = await asyncio.to_thread(
+                    self._invoke_sync, system, user, resolved_model, max_tokens, effort, thinking
                 )
                 self._circuit_breaker.record_success()
                 await self._track_usage(resolved_model, usage)
+                if not text:
+                    # The model answered (e.g. spent max_tokens on thinking, or refused):
+                    # not an outage, so it is not counted by the circuit breaker.
+                    raise _EmptyResponseError(
+                        f"Model returned no text (stop_reason={stop_reason})"
+                    )
                 return text
             except ClientError as exc:
                 error_code = exc.response.get("Error", {}).get("Code", "")
@@ -136,6 +157,8 @@ class BedrockLLM:
                     continue
                 self._circuit_breaker.record_failure()
                 raise LLMInvocationError(str(exc)) from exc
+            except _EmptyResponseError:
+                raise
             except Exception as exc:
                 self._circuit_breaker.record_failure()
                 raise LLMInvocationError(str(exc)) from exc
@@ -145,16 +168,25 @@ class BedrockLLM:
         raise LLMInvocationError(str(last_error))
 
     def _invoke_sync(
-        self, system: str, user: str, model_id: str, max_tokens: int
-    ) -> tuple[str, dict[str, int]]:
-        body = json.dumps(
-            {
-                "anthropic_version": "bedrock-2023-05-31",
-                "max_tokens": max_tokens,
-                "system": system,
-                "messages": [{"role": "user", "content": user}],
-            }
-        )
+        self,
+        system: str,
+        user: str,
+        model_id: str,
+        max_tokens: int,
+        effort: Effort | None = None,
+        thinking: bool = True,
+    ) -> tuple[str, dict[str, int], str | None]:
+        request: dict[str, object] = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        if effort is not None:
+            request["output_config"] = {"effort": effort}
+        if not thinking:
+            request["thinking"] = {"type": "disabled"}
+        body = json.dumps(request)
         response = self._client.invoke_model(
             modelId=model_id,
             contentType="application/json",
@@ -163,7 +195,14 @@ class BedrockLLM:
         )
         response_body = json.loads(response["body"].read())
         usage: dict[str, int] = response_body.get("usage", {})
-        return str(response_body["content"][0]["text"]), usage
+        # Claude 5.x models may return thinking blocks before the text; keep text blocks only.
+        texts = [
+            str(block.get("text", ""))
+            for block in response_body.get("content", [])
+            if block.get("type", "text") == "text"
+        ]
+        stop_reason = response_body.get("stop_reason")
+        return "".join(texts), usage, str(stop_reason) if stop_reason is not None else None
 
     async def _track_usage(self, model_id: str, usage: dict[str, int]) -> None:
         """Increment per-model token counters in Redis. Best-effort — never raises."""
@@ -186,10 +225,21 @@ class BedrockLLM:
             logger.debug("Failed to track LLM usage in Redis", exc_info=True)
 
     async def invoke_classifier(self, system: str, user: str) -> str:
-        return await self.invoke(system, user, model_id=self._classifier_model_id, max_tokens=256)
+        return await self.invoke(
+            system,
+            user,
+            model_id=self._classifier_model_id,
+            max_tokens=256,
+            effort="low",
+            thinking=False,
+        )
 
     async def invoke_generator(self, system: str, user: str) -> str:
-        return await self.invoke(system, user, model_id=self._model_id, max_tokens=2048)
+        # Sonnet 5.6 always thinks; low effort keeps short replies fast, and the
+        # max_tokens headroom covers thinking tokens on top of the ~1000-char answer.
+        return await self.invoke(
+            system, user, model_id=self._model_id, max_tokens=4096, effort="low"
+        )
 
     @staticmethod
     def parse_json(text: str, schema: type[T]) -> T:

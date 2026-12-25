@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import logging
 
 import redis.asyncio as aioredis
@@ -11,6 +12,8 @@ from aiogram.types import CallbackQuery, Message
 from mie.bot.keyboards import parse_approval_callback
 from mie.db.engine import get_session
 from mie.db.repositories.drafts import DraftRepository
+from mie.outbox import events
+from mie.outbox.emit import emit
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,13 @@ async def on_publish(callback: CallbackQuery, redis: aioredis.Redis) -> None:
             await callback.answer("Draft not available", show_alert=True)
             return
         await repo.set_approval(draft_id, "publish", "queued")
+        decided_at = datetime.datetime.now(datetime.UTC)
+        await emit(
+            session,
+            events.DRAFT_DECIDED,
+            events.draft_decided(draft, approval_action="publish", decided_at=decided_at),
+            occurred_at=decided_at,
+        )
 
     await redis.publish(CHANNEL_PUBLISH, str(draft_id))
 
@@ -82,6 +92,13 @@ async def on_ignore(callback: CallbackQuery) -> None:
             await callback.answer("Draft not available", show_alert=True)
             return
         await repo.set_approval(draft_id, "ignore", "ignored")
+        decided_at = datetime.datetime.now(datetime.UTC)
+        await emit(
+            session,
+            events.DRAFT_DECIDED,
+            events.draft_decided(draft, approval_action="ignore", decided_at=decided_at),
+            occurred_at=decided_at,
+        )
 
     if isinstance(callback.message, Message):
         await callback.message.edit_text((callback.message.text or "") + "\n\n--- Ignored ---")
@@ -142,6 +159,15 @@ async def on_edit_text(message: Message, state: FSMContext, redis: aioredis.Redi
             await state.clear()
             return
         await repo.set_approval(draft_id, "edit", "queued", edited_text=message.text)
+        decided_at = datetime.datetime.now(datetime.UTC)
+        await emit(
+            session,
+            events.DRAFT_DECIDED,
+            events.draft_decided(
+                draft, approval_action="edit", decided_at=decided_at, edited_text=message.text
+            ),
+            occurred_at=decided_at,
+        )
 
     await redis.publish(CHANNEL_PUBLISH, str(draft_id))
 

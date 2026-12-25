@@ -1,3 +1,6 @@
+from typing import Self
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,8 +20,8 @@ class Settings(BaseSettings):
 
     # AWS Bedrock
     aws_region: str = "us-east-1"
-    bedrock_model_id: str = "us.anthropic.claude-sonnet-4-6-v1"
-    bedrock_classifier_model_id: str = "us.anthropic.claude-haiku-4-5-20251001"
+    bedrock_model_id: str = "us.anthropic.claude-sonnet-5-6"
+    bedrock_classifier_model_id: str = "us.anthropic.claude-haiku-5-5"
     bedrock_embedding_model_id: str = "amazon.titan-embed-text-v2:0"
     embedding_dimensions: int = 1024
 
@@ -46,6 +49,18 @@ class Settings(BaseSettings):
     default_max_thread_replies: int = 10
     default_max_message_age_hours: int = 2
     default_min_message_length: int = 20
+
+    # LeadGen integration (empty URL = disabled)
+    leadgen_events_url: str = ""
+    leadgen_events_secret: str = ""  # must equal MIE_EVENTS_SECRET on the LeadGen side
+    leadgen_events_batch_size: int = 50
+    leadgen_events_max_attempts: int = 20
+
+    @model_validator(mode="after")
+    def _require_leadgen_secret(self) -> Self:
+        if self.leadgen_events_url and not self.leadgen_events_secret:
+            raise ValueError("LEADGEN_EVENTS_SECRET is required when LEADGEN_EVENTS_URL is set")
+        return self
 
 
 def get_settings() -> Settings:

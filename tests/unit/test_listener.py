@@ -421,6 +421,7 @@ class TestSendDraft:
         mock_message.group_id = 1
 
         mock_session = AsyncMock()
+        mock_session.begin_nested = MagicMock()
         mock_draft_repo = MagicMock()
         mock_draft_repo.get = AsyncMock(return_value=mock_draft)
         mock_msg_repo = MagicMock()
