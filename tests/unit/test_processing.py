@@ -6,6 +6,7 @@ import pytest
 from mie.llm.exceptions import CircuitOpenError, LLMInvocationError
 from mie.llm.schemas import RelevanceResult
 from mie.processing.context import ContextBuilder
+from mie.processing.pipeline import _format_author, _message_link
 from mie.processing.relevance import RelevanceScorer
 
 # ============================================================
@@ -539,6 +540,8 @@ class TestNotifyOwner:
                 settings=settings,
                 draft_id=10,
                 group_title="Чат продавцов",
+                author="@seller",
+                message_link="https://t.me/c/1234567890/42",
                 question_text="Как настроить рекламу?",
                 draft_text="Вот ответ на ваш вопрос.",
                 confidence=0.85,
@@ -547,6 +550,8 @@ class TestNotifyOwner:
 
         assert result == 555
         call_kwargs = mock_bot_instance.send_message.call_args.kwargs
+        assert "From: @seller" in call_kwargs["text"]
+        assert "Message: https://t.me/c/1234567890/42" in call_kwargs["text"]
         keyboard = call_kwargs["reply_markup"]
         buttons = keyboard.inline_keyboard[0]
         assert len(buttons) == 3
@@ -575,6 +580,8 @@ class TestNotifyOwner:
                 settings=settings,
                 draft_id=10,
                 group_title="G",
+                author="@seller",
+                message_link="https://t.me/c/1234567890/42",
                 question_text="Q",
                 draft_text=long_draft,
                 confidence=0.5,
@@ -598,6 +605,8 @@ class TestNotifyOwner:
                 settings=settings,
                 draft_id=10,
                 group_title="G",
+                author="@seller",
+                message_link="https://t.me/c/1234567890/42",
                 question_text="Q",
                 draft_text="D",
                 confidence=0.5,
@@ -605,3 +614,22 @@ class TestNotifyOwner:
             )
 
         assert result is None
+
+
+@pytest.mark.parametrize(
+    ("chat_id", "expected"),
+    [
+        (-1001234567890, "https://t.me/c/1234567890/42"),
+        (-987654321, None),  # basic group: Telegram has no message links
+    ],
+)
+def test_message_link(chat_id: int, expected: str | None) -> None:
+    assert _message_link(chat_id, 42) == expected
+
+
+@pytest.mark.parametrize(
+    ("username", "user_id", "expected"),
+    [("seller", 7, "@seller"), (None, 7, "id 7"), (None, None, "unknown")],
+)
+def test_format_author(username: str | None, user_id: int | None, expected: str) -> None:
+    assert _format_author(username, user_id) == expected

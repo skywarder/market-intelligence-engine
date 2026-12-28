@@ -150,6 +150,8 @@ async def process_message(message_id: int) -> None:
         settings=settings,
         draft_id=draft.id,
         group_title=group.title or "",
+        author=_format_author(message.username, message.user_id),
+        message_link=_message_link(group.telegram_chat_id, message.telegram_message_id),
         question_text=message.text or "",
         draft_text=draft_result.draft_answer,
         confidence=draft_result.confidence_score,
@@ -164,11 +166,33 @@ async def process_message(message_id: int) -> None:
             await session.execute(stmt)
 
 
+def _message_link(chat_id: int, telegram_message_id: int) -> str | None:
+    """Deep link to a group message, or None for chats that don't support message links.
+
+    Only supergroups and channels (marked ids starting with ``-100``) have them, and the
+    link opens only for members of the chat.
+    """
+    raw = str(chat_id)
+    if not raw.startswith("-100"):
+        return None
+    return f"https://t.me/c/{raw.removeprefix('-100')}/{telegram_message_id}"
+
+
+def _format_author(username: str | None, user_id: int | None) -> str:
+    if username:
+        return f"@{username}"
+    if user_id is not None:
+        return f"id {user_id}"
+    return "unknown"
+
+
 async def _notify_owner(
     *,
     settings: Settings,
     draft_id: int,
     group_title: str,
+    author: str,
+    message_link: str | None,
     question_text: str,
     draft_text: str,
     confidence: float,
@@ -176,8 +200,10 @@ async def _notify_owner(
 ) -> int | None:
     """Send draft for approval to the owner via Bot API. Returns bot_message_id or None."""
     risk_line = f"\nRisk: {risk_flag}" if risk_flag else ""
+    link_line = f"\nMessage: {message_link}" if message_link else ""
     text = (
-        f"Group: {group_title}\n\n"
+        f"Group: {group_title}\n"
+        f"From: {author}{link_line}\n\n"
         f"Question:\n{question_text}\n\n"
         f"Draft:\n{draft_text}\n\n"
         f"Confidence: {confidence:.0%}{risk_line}"
